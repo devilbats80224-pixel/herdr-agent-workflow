@@ -51,7 +51,7 @@ class ReleaseSummaryCLI(unittest.TestCase):
     def generate(self, payload):
         with TemporaryDirectory() as directory:
             workspace = Path(directory)
-            result = self.invoke(workspace, json.dumps(payload, ensure_ascii=False))
+            result = self.invoke(workspace, json.dumps(payload, ensure_ascii=True))
             self.assertEqual(result.returncode, 0, result.stderr)
             out_dir = workspace / "報告"
             self.assertEqual({path.name for path in out_dir.iterdir()}, set(REPORT_NAMES))
@@ -184,6 +184,21 @@ class ReleaseSummaryCLI(unittest.TestCase):
             result = self.invoke(p, r'{"version":"\ud800"}')
             self.assert_input_error(result, r"UTF-8|Unicode")
             self.assertFalse((p / "報告").exists())
+
+    def test_invalid_unicode_in_one_test_does_not_hide_other_evidence(self):
+        for field in ("name", "evidence", "status"):
+            with self.subTest(field=field):
+                invalid = {"name":"甲", "evidence":"E-1", "status":"pass", field:chr(0xd800)}
+                reports = self.generate({"version":"1", "tests":[invalid,
+                    {"name":"乙", "evidence":"E-2", "status":"pass"}]})
+                self.assert_row(reports, 1, "未驗證")
+                self.assert_row(reports, 2, "通過")
+
+    def test_standalone_ordered_list_marker_remains_text(self):
+        markdown, page = self.generate({"version":"1", "changes":["1.", "2. 次要"]})
+        self.assertIn("- 1\\.", markdown)
+        self.assertIn("- 2\\. 次要", markdown)
+        self.assertIn("1.", ReportHTML(page).text)
 
     def test_same_name_conflict_preserves_both_evidence_ids(self):
         rows = [

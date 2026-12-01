@@ -134,20 +134,28 @@ def _parse_test(number: int, raw: object) -> TestEntry:
         raise InputError(f"欄位 tests 的第 {number} 項必須是 JSON 物件。")
     reasons: list[str] = []
 
+    def test_text(key: str) -> str:
+        value = raw.get(key)
+        if not isinstance(value, str):
+            return ""
+        try:
+            return clean(value).strip()
+        except InputError:
+            return ""
+
     name_raw = raw.get("name")
-    name = clean(name_raw).strip() if isinstance(name_raw, str) else ""
+    name = test_text("name")
     if not name:
-        reasons.append("name 缺少或空白")
+        reasons.append("name 缺少、空白或無效")
 
     status_raw = raw.get("status")
     if status_raw not in (PASS, FAIL):
         reasons.append("status 必須是 pass 或 fail")
-    declared = clean(status_raw) if isinstance(status_raw, str) else ""
+    declared = test_text("status")
 
-    ev_raw = raw.get("evidence")
-    evidence = clean(ev_raw).strip() if isinstance(ev_raw, str) else ""
+    evidence = test_text("evidence")
     if not evidence:
-        reasons.append("evidence 缺少或空白")
+        reasons.append("evidence 缺少、空白或無效")
 
     status = UNVERIFIED if reasons else status_raw
     return TestEntry(number, name, status, evidence, reasons, declared,
@@ -213,7 +221,7 @@ def md(text: str) -> str:
     text = html.escape(text, quote=False)
     text = _MD_SPECIAL.sub(r"\\\1", text)
     text = re.sub(r"^(\s*)(-+|=+)(?=\s|$)", r"\1\\\2", text)
-    return re.sub(r"^(\s*\d+)(\.)(?=\s)", r"\1\\\2", text)
+    return re.sub(r"^(\s*\d+)(\.)(?=\s|$)", r"\1\\\2", text)
 
 
 def _md_items(items: list[str], empty: str) -> list[str]:
