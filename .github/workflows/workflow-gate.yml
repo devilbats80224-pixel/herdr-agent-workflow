@@ -1,0 +1,53 @@
+name: Workflow gate
+on:
+  pull_request:
+  push:
+    branches-ignore: [main]
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Workflow scope and argv contracts
+        shell: bash
+        run: |
+          set -o pipefail
+          if ! node --test tests/workflow.test.mjs | tee gate.tap; then
+            {
+              echo "### Workflow gate failed"
+              echo "Step: workflow scope and argv contract tests"
+              echo "Expected: every phase uses an explicit workspace and bounded, fixed agent argv"
+              echo "Actual: at least one named case failed, or Node did not run"
+              echo "First observable failure: $(grep -m1 '^not ok' gate.tap || echo 'no TAP assertion; see runtime error')"
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+  native-mod:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Load candidate in pinned Herdr 0.1.18
+        shell: bash
+        run: |
+          set -euo pipefail
+          step="Prepare isolated package"
+          trap '{
+            echo "### Herdr native gate failed"
+            echo "Case: Apple silicon candidate Mod initial render"
+            echo "Step / first confirmed failure: $step"
+            echo "Expected: official archive verified and Herdr check exits 0"
+            echo "Actual: step exited unsuccessfully; see command error"
+          } >> "$GITHUB_STEP_SUMMARY"' ERR
+          tmp="$(mktemp -d)"
+          cp -R herdr-mod "$tmp/mod"
+          cd "$tmp"
+          step="Fetch signed upstream Herdr release"
+          curl --fail --silent --show-error --location --max-time 90 \
+            https://releases.herdr.dev/app/0.1.18/herdr-app-macos-aarch64.tar.gz -o herdr.tar.gz
+          step="Compare pinned SHA-256"
+          echo 'fd646b4a6db2c3e9b4700be7d10153440cb799c960b082d4ab60a5fd63f9372a  herdr.tar.gz' | shasum -a 256 -c
+          step="Load initial view from the checked candidate"
+          tar -xzf herdr.tar.gz
+          HERDR_APP_HOME="$tmp/check-home" DO_NOT_TRACK=1 Herdr.app/Contents/MacOS/Herdr check "$tmp/mod"

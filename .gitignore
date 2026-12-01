@@ -1,0 +1,13 @@
+.env*
+*.pem
+*.key
+*.log
+*.local.json
+node_modules/
+.DS_Store
+gate.tap
+herdr-shot*.png
+# Native Herdr check writes editor SDK files into the checked mod directory.
+herdr-mod/gpui-kit.d.ts
+herdr-mod/herdr.d.ts
+herdr-mod/jsconfig.json

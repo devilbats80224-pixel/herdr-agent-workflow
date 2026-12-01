@@ -1,0 +1,49 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { phases, selectPhase } from "../herdr-mod/workflow.mjs";
+
+const config={space:"s-demo",tab:"tab-demo",folder:"/tmp/demo",claudePane:"p1",codexPane:"p2"};
+const spaces=[{id:"s-demo",machine:null,folder:"/tmp/demo",tabs:[{id:"tab-demo"}]}];
+const panes=[
+  {pane:"p0",tab:"elsewhere",terminal:"t0",cwd:"/tmp/demo",program:{key:"claude"}},
+  {pane:"p1",tab:"tab-demo",terminal:"t1",cwd:"/tmp/demo",program:{key:"claude"}},
+  {pane:"p2",tab:"tab-demo",terminal:"t2",cwd:"/tmp/demo",program:{key:"codex"}},
+];
+const call=(id,{binding=config, space=config.space,tab=config.tab,workspaces=spaces,views=panes}={},effects=[]) =>
+  selectPhase(id,binding,space,tab,workspaces,views,text=>effects.push(["clipboard",text]),(...a)=>effects.push(a));
+
+test("repeated clicks on all phases only copy and focus the fixed panes; never create a tab",()=>{
+  const effects=[];
+  for(let round=0;round<2;round++) for (const phase of phases) call(phase.id,{},effects);
+  assert.equal(effects.length,16);
+  assert.deepEqual(effects.filter((_,i)=>i%2),[
+    ["pane.focus",{pane:"p1"}],["pane.focus",{pane:"p2"}],["pane.focus",{pane:"p1"}],["pane.focus",{pane:"p2"}],
+    ["pane.focus",{pane:"p1"}],["pane.focus",{pane:"p2"}],["pane.focus",{pane:"p1"}],["pane.focus",{pane:"p2"}],
+  ]);
+  for(const [command,text] of effects.filter((_,i)=>!(i%2))) {
+    assert.equal(command,"clipboard");
+    assert.ok(text.includes("workflows/agent-workflow-demo/README.md"));
+  }
+});
+test("fails without touching clipboard or focus for invalid, moved, nonterminal and shell targets",()=>{
+  const effects=[];
+  for(const [id, opts] of [
+    ["shell",{}],["brief",{space:"wrong"}],["brief",{tab:"wrong"}],
+    ["brief",{binding:{...config,claudePane:"p0"}}],["brief",{binding:{...config,claudePane:"p2"}}],
+    ["brief",{workspaces:[{...spaces[0],machine:"ssh"}]}],
+    ["spec",{views:[...panes.slice(0,2),{...panes[2],program:{key:"shell"}}]}],
+    ["spec",{views:[...panes.slice(0,2),{...panes[2],terminal:null}]}],
+    ["spec",{views:[...panes.slice(0,2),{...panes[2],cwd:"/tmp/wrong"}]}],
+  ]) assert.throws(()=>call(id,opts,effects),/沒有複製/);
+  assert.deepEqual(effects,[]);
+});
+
+
+test("grill-me batches independent questions without guessing dependencies",()=>{
+  const brief=phases.find(p=>p.id==="brief");
+  assert.ok(brief);
+  assert.match(brief.task,/互不依賴/);
+  assert.match(brief.task,/編號.*建議答案/);
+  assert.match(brief.task,/等待使用者回覆/);
+  assert.doesNotMatch(brief.task,/一次問使用者一題/);
+});
