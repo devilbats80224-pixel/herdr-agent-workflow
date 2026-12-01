@@ -14,3 +14,10 @@
 
 Herdr 官方資料：[Guide](https://herdr.dev/guide/)。
 部署目的地：已指定本機 Herdr 練習工作區；無 CD。
+
+## 套件與權限
+
+- OpenSpec 2.2.0：以專案範圍初始化 Claude Code 和 Codex，同一份規格，不寫全域設定。
+- grill-me / grilling：Matt Pocock 的原始技能，版本鎖在 `fe3b143d813e0d9f0b22531e4e4c5f239745d643`。Claude 可叫 `/grill-me`；Codex 若未註冊 Claude 專用 Skill 工具，直接使用 `grilling`。
+- pstack-practice：從 Lauren Tan 的 pstack 選三個原始工程原則，用共用技能包裝；不是完整 Cursor 外掛，不安裝 hooks、不啟用其背景任務。來源 `43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9`，授權見 docs/third-party。
+- 練習資料為虛構範例。正式面試是否能用 AI，以公司當場規則為準。
