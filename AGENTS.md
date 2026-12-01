@@ -7,3 +7,7 @@ This file is shared by Codex and Claude. Claude imports it via CLAUDE.md. Do not
 - Feature branch → PR → green GitHub Actions for the latest commit. Bugs need executable regressions. No direct main edits or deployment for the practice.
 - Claude and Codex review the same commit independently. If they disagree, reproduce a case; if either stalls or CI is red, the coordinator diagnoses, repairs and requests re-review. An absent result is not approval.
 Project rule check: WORKBENCH-READBACK-19.
+
+## Follow memory to the exact code
+
+If a note mentions a prior implementation, extract its repository, PR number and version first. Use authenticated GitHub CLI read-only operations (for example, `gh pr view N -R OWNER/REPO --json baseRefName,headRefOid,mergeCommit,files,url` and `gh pr diff N -R OWNER/REPO`) to recheck the original patch. Read the referenced commit and test/workflow files, and compare those against the current branch before reuse. Report which part was reused, which is different, and what CI actually proved. If the reference or CLI is unavailable, point out the specific missing source; do not use a note excerpt as a substitute for code or CI evidence.
