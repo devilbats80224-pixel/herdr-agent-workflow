@@ -60,6 +60,9 @@ jobs:
       - id: cloud_web
         name: Verify original workbench on the cloud entrypoint
         run: VERIFY_CLOUD_FIXTURE=1 VERIFY_EVIDENCE=verification-evidence/cloud node scripts/verify-browser.mjs
+      - id: local_model_web
+        name: Verify live model selection and typing in Chromium
+        run: VERIFY_MODEL_FIXTURE=1 VERIFY_EVIDENCE=verification-evidence/models node scripts/verify-browser.mjs
       - id: artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()

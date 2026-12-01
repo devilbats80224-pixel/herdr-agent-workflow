@@ -10,6 +10,7 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const evidence = resolve(process.env.VERIFY_EVIDENCE || 'verification-evidence');
 const temp = mkdtempSync(join(tmpdir(), 'demo-check-'));
 const cloudFixture = process.env.VERIFY_CLOUD_FIXTURE === '1';
+const modelFixture = process.env.VERIFY_MODEL_FIXTURE === '1';
 const chrome = [process.env.CHROME_BIN, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   '/usr/bin/google-chrome', '/usr/bin/chromium'].filter(Boolean).find(x => { try { accessSync(x); return true; } catch { return false; } });
 mkdirSync(evidence, {recursive:true});
@@ -29,7 +30,7 @@ try {
   let log='';
   let base=process.env.VERIFY_BASE_URL;
   if(!base) {
-  const entry = cloudFixture ? ['cloud_browser_fixture:app','--app-dir','tests'] : ['api_fastapi:app'];
+  const entry = cloudFixture ? ['cloud_browser_fixture:app','--app-dir','tests'] : modelFixture ? ['model_browser_fixture:app','--app-dir','tests'] : ['api_fastapi:app'];
   app=spawn(process.env.DEMO_PYTHON || 'python3',['-B','-m','uvicorn',...entry,'--host','127.0.0.1','--port','0'],{
     cwd:root,env:{PATH:process.env.PATH,HOME:temp,PYTHONNOUSERSITE:'1'},stdio:['ignore','pipe','pipe']
   });
@@ -195,7 +196,7 @@ try {
   await confirmTap('[data-delete-doc=""]',true,/確定清除全部/);
   await until(()=>run("document.querySelector('.library-board')?.innerText.includes('沒有上傳的文件')"),'mobile confirmed reset');
   writes.mobileUpload='320px: multi-file upload, individual removal, cancel and confirm reset passed';
-  if(!process.env.VERIFY_BASE_URL && !cloudFixture) {
+  if(!process.env.VERIFY_BASE_URL && !cloudFixture && !modelFixture) {
     await cmd('Page.navigate',{url:base+'/agent?source=demo&q=PDF-200+ALARM-931'});
     await until(()=>run("document.readyState==='complete' && !!document.querySelector('[data-chat-switch]')"),'offline model controls');
     const modelUI=await run(`(() => {
@@ -239,6 +240,25 @@ try {
   writes.calculationLayout=phoneLayout;
   writes.calculationSource={mode:'touch at 320px',source:calculationFile,twd_rows:[2,4],twd:'40.00%',usd:'80.00%'};
   await screenshot('mobile-calculation-real-source');
+  if (modelFixture) {
+    await cmd('Emulation.setDeviceMetricsOverride',{width:390,height:850,deviceScaleFactor:1,mobile:true});
+    await cmd('Page.navigate',{url:base+'/models'});
+    await until(()=>run("document.readyState==='complete' && !!document.querySelector('[data-draft-chat]') && !document.querySelector('#refresh-local-catalog').disabled"),'model test page');
+    assert.deepEqual(await run("({forms:document.querySelectorAll('[data-chat-switch]').length,draft:!document.querySelector('#chat-question').disabled,blocked:document.querySelector('[data-chat-switch] button').disabled})"),
+      {forms:1,draft:true,blocked:true},'draft is editable with no choice; submit alone is blocked');
+    await tap('#chat-question');
+    await cmd('Input.insertText',{text:'只在本機回答'});
+    assert.equal(await run("document.querySelector('#chat-question').value"),'只在本機回答');
+    await run("fetch('/fixture/model-loaded',{method:'POST'})");
+    await tap('#refresh-local-catalog');
+    await until(()=>run("!![...document.querySelector('#chat-switch').options].find(o=>o.value==='ollama:fixture-chat:latest'&&!o.disabled)"),'refresh sees newly available model');
+    await run("const s=document.querySelector('#chat-switch');s.value='ollama:fixture-chat:latest';s.dispatchEvent(new Event('change',{bubbles:true}))");
+    assert.equal(await run("document.querySelector('#chat-question').value"),'只在本機回答');
+    await tap('[data-chat-switch] button');
+    await until(()=>run("document.querySelector('[data-generated-chat]').textContent==='收到：只在本機回答'"),'selected model generates the on-device fixture reply');
+    assert.match(await run("document.querySelector('[data-used-chat]').textContent"),/fixture-chat.*Ollama/);
+    writes.modelTrial='Draft entered before model selection; reload-free discovery, submit, and exact runtime attribution verified';
+  }
   writeFileSync(join(evidence,'report.json'),JSON.stringify({status:'pass',...writes},null,2)+'\n');
   console.log('DOCUMENT_BROWSER_VERIFICATION_PASS');
 } catch(e) {
