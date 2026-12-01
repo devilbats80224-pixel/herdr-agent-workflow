@@ -58,7 +58,7 @@ test("the release-summary CLI emits both formats and enforces each evidence case
   });
   assert.ifError(result.error);
   assert.equal(result.status,0,result.stderr || result.stdout);
-  assert.match(result.stderr,/Ran (?:[4-9]|[1-9][0-9]+) tests/, "Python CLI/evidence cases did not actually run");
+  assert.match(result.stderr,/Ran (?:1[5-9]|[2-9][0-9]+) tests/, "Python CLI/evidence cases did not actually run");
 });
 
 test("offline release HTML renders without overflow in real Chrome on mobile and desktop", () => {

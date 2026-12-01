@@ -87,6 +87,7 @@ class TestEntry:
     evidence: str
     reasons: list[str] = field(default_factory=list)  # 未驗證原因
     declared: str = ""  # 輸入宣稱的 status（原樣，供對照）
+    exact_name: str = ""
     conflict_with: list[int] = field(default_factory=list)
 
 
@@ -107,6 +108,10 @@ _CTRL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f‪-‮⁦-⁩]")
 
 def clean(text: str) -> str:
     """移除控制字元與雙向覆寫字元，統一換行；保留一般換行與 tab。"""
+    try:
+        text.encode("utf-8", errors="strict")
+    except UnicodeEncodeError:
+        raise InputError("文字含無效 Unicode，無法輸出 UTF-8。") from None
     return _CTRL.sub("", text.replace("\r\n", "\n").replace("\r", "\n"))
 
 
@@ -119,9 +124,8 @@ def _str_list(data: dict, key: str) -> list[str]:
         if not isinstance(item, str):
             raise InputError(f"欄位 {key} 的第 {i} 項必須是字串。")
         item = clean(item).strip()
-        if not item:
-            raise InputError(f"欄位 {key} 的第 {i} 項是空白字串。")
-        out.append(item)
+        if item:
+            out.append(item)
     return out
 
 
@@ -138,7 +142,7 @@ def _parse_test(number: int, raw: object) -> TestEntry:
     status_raw = raw.get("status")
     if status_raw not in (PASS, FAIL):
         reasons.append("status 必須是 pass 或 fail")
-    declared = status_raw if isinstance(status_raw, str) else ""
+    declared = clean(status_raw) if isinstance(status_raw, str) else ""
 
     ev_raw = raw.get("evidence")
     evidence = clean(ev_raw).strip() if isinstance(ev_raw, str) else ""
@@ -146,11 +150,8 @@ def _parse_test(number: int, raw: object) -> TestEntry:
         reasons.append("evidence 缺少或空白")
 
     status = UNVERIFIED if reasons else status_raw
-    return TestEntry(number, name, status, evidence, reasons, declared)
-
-
-def _norm_name(name: str) -> str:
-    return " ".join(name.split()).casefold()
+    return TestEntry(number, name, status, evidence, reasons, declared,
+                     exact_name=name_raw if isinstance(name_raw, str) else "")
 
 
 def build_report(data: object) -> Report:
@@ -174,12 +175,12 @@ def build_report(data: object) -> Report:
     groups: dict[str, list[TestEntry]] = {}
     for t in tests:
         if t.status in (PASS, FAIL):
-            groups.setdefault(_norm_name(t.name), []).append(t)
+            groups.setdefault(t.exact_name, []).append(t)
     for members in groups.values():
         if {m.status for m in members} == {PASS, FAIL}:
             for m in members:
                 m.status = CLARIFY
-                m.conflict_with = [o.number for o in members if o.number != m.number]
+                m.conflict_with = [o.number for o in members if o.declared != m.declared]
 
     counts = {s: 0 for s in STATUS_ORDER}
     for t in tests:
@@ -208,10 +209,11 @@ _MD_SPECIAL = re.compile(r"([\\`*_{}\[\]()#+!|~>$])")
 
 def md(text: str) -> str:
     """把動態字串轉成安全的 Markdown 行內文字（跳脫標記、HTML、換行）。"""
-    text = html.escape(text, quote=False)  # & < >
+    text = re.sub(r"\s*\n\s*", " ", text)
+    text = html.escape(text, quote=False)
     text = _MD_SPECIAL.sub(r"\\\1", text)
-    text = re.sub(r"^(\s*)(-|\d+\.)(?=\s)", r"\1\\\2", text, flags=re.M)
-    return re.sub(r"\s*\n\s*", "  \n    ", text)
+    text = re.sub(r"^(\s*)(-+|=+)(?=\s|$)", r"\1\\\2", text)
+    return re.sub(r"^(\s*\d+)(\.)(?=\s)", r"\1\\\2", text)
 
 
 def _md_items(items: list[str], empty: str) -> list[str]:

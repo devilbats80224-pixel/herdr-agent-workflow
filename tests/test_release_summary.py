@@ -131,6 +131,60 @@ class ReleaseSummaryCLI(unittest.TestCase):
                     absent=("通過", "失敗", "待釐清"),
                 )
 
+    def assert_row(self, reports, number, state):
+        markdown, page = reports
+        keys = {"通過":"pass", "失敗":"fail", "未驗證":"unverified", "待釐清":"clarify"}
+        self.assertRegex(markdown, rf"(?m)^### #{number} .* — \S+ {state}$")
+        self.assertRegex(page, rf'<li class="test s-{keys[state]}"><h3><span class="num">#{number}</span>')
+
+    def test_positive_rows_cannot_be_replaced_by_summary_labels(self):
+        reports = self.generate({"version":"9.2.0", "tests":[
+            {"name":"重複匯入", "status":"pass", "evidence":"DEMO-401"},
+            {"name":"重複匯入", "status":"fail"}]})
+        self.assert_row(reports, 1, "通過")
+        self.assert_row(reports, 2, "未驗證")
+
+    def test_exact_name_distinguishes_case_and_spacing(self):
+        reports = self.generate({"version":"9.2.0", "tests":[
+            {"name":"Login", "status":"pass", "evidence":"E-1"},
+            {"name":"login", "status":"fail", "evidence":"E-2"},
+            {"name":"Login ", "status":"fail", "evidence":"E-3"}]})
+        for number, state in ((1,"通過"), (2,"失敗"), (3,"失敗")):
+            self.assert_row(reports, number, state)
+
+    def test_markdown_multiline_fields_do_not_change_structure(self):
+        markdown, page = self.generate({"version":"版本\n行二", "changes":["---","內文\n==="],
+            "tests":[{"name":"測項\n行二","status":"pass","evidence":"E-1"}]})
+        self.assert_row((markdown, page), 1, "通過")
+        self.assertIn("# 發布交接摘要：版本 行二", markdown)
+        self.assertIn("- \\---", markdown)
+        self.assertIn("內文 ", markdown)
+        self.assertNotRegex(markdown, r"(?m)^\s*[-=]{3,}$")
+
+    def test_three_same_name_rows_only_point_to_opposite_results(self):
+        markdown, page = self.generate({"version":"1", "tests":[
+            {"name":"Smoke","status":"pass","evidence":"E-1"},
+            {"name":"Smoke","status":"pass","evidence":"E-2"},
+            {"name":"Smoke","status":"fail","evidence":"E-3"}]})
+        for number in (1, 2, 3):
+            self.assert_row((markdown, page), number, "待釐清")
+        self.assertEqual(markdown.count("與 #3 同名"), 2)
+        self.assertIn("與 #1、#2 同名", markdown)
+        for value in ("E-1", "E-2", "E-3"):
+            self.assertIn(value, markdown)
+            self.assertIn(value, page)
+
+    def test_blank_optional_text_does_not_invalidate_document(self):
+        self.assert_report_contents({"version":"1", "changes":[" ", "真實變更"]},
+                                    present=("真實變更",))
+
+    def test_invalid_unicode_is_a_readable_input_error(self):
+        with TemporaryDirectory() as directory:
+            p = Path(directory)
+            result = self.invoke(p, r'{"version":"\ud800"}')
+            self.assert_input_error(result, r"UTF-8|Unicode")
+            self.assertFalse((p / "報告").exists())
+
     def test_same_name_conflict_preserves_both_evidence_ids(self):
         rows = [
             {"name": "重複匯入", "status": "pass", "evidence": "DEMO-301"},

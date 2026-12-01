@@ -33,8 +33,10 @@ try {
   const src = join(app, 'examples','release-demo.json');
   const base = draw(src,join(scratch,'base'));
   const long = JSON.parse(readFileSync(src, 'utf8'));
-  long.changes.push('very-long-release-identifier-'.repeat(12));
-  long.tests[0].evidence='LONG-EVIDENCE-'.repeat(12);
+  long.version += 'longVersionIdentifier'.repeat(30);
+  long.changes.push('unbrokenChange'.repeat(30));
+  long.tests[0].name='unbrokenTestName'.repeat(30);
+  long.tests[0].evidence='LONGEVIDENCE'.repeat(30);
   const longInput=join(scratch,'long.json');
   writeFileSync(longInput,JSON.stringify(long));
   const stress=draw(longInput,join(scratch,'stress'));
@@ -85,7 +87,7 @@ try {
         return {windowWidth:innerWidth,viewport:root.clientWidth,scroll:Math.max(root.scrollWidth,document.body.scrollWidth),
                 missing, hasLang:['zh-hant','zh-tw','zh-hant-tw'].includes(root.lang.toLowerCase())};
       })()`);
-      assert.equal(state.windowWidth,width,`${scenario}: unexpected window width`);
+      assert.equal(state.windowWidth,width,`${scenario}: layout width changed (check mobile viewport or overflow)`);
       if (width<600) assert.equal(state.viewport,width,`${scenario}: mobile viewport metadata missing at ${width}px`);
       assert.equal(state.scroll,state.viewport,`${scenario}: horizontal overflow at ${width}px (${state.scroll}px)`);
       assert.deepEqual(state.missing,[],`${scenario} status, sections or evidence not visible at ${width}px`);
