@@ -4,6 +4,8 @@ from unittest import TestCase
 
 from fastapi.testclient import TestClient
 
+import re
+
 import calculation_plan
 import generic_analysis
 from api_fastapi import app
@@ -27,11 +29,10 @@ class CalculationSourceTrace(TestCase):
         with TestClient(app) as client:
             headers = {"X-Demo-Local": "1", "Content-Type": "application/octet-stream",
                        "X-Demo-Filename": "trace-calc.csv"}
-            res = client.post("/analysis/file", headers=headers, content=b"group,value,unit\nM,7,kg\nwrong\nM,6,kg\n")
+            res = client.post("/analysis/file", headers=headers, content=b"group,value,unit\nM,7,kg\nwrong\nM,6,kg\nM,9,\n")
             self.assertEqual(res.status_code, 200, res.text)
             page = client.get("/agent/calc", params={"q": "value"})
             # Parse the table pin presented in the confirmation form, never generate it independently.
-            import re
             pin = re.search(r'name="sheet_pin" value="([^"]+)"', page.text)
             self.assertIsNotNone(pin)
             params = {"q": "value", "run": "true", "sheet_pin": pin[1], "formula": "SUM(A)",
@@ -46,3 +47,26 @@ class CalculationSourceTrace(TestCase):
             self.assertEqual(out["results"][0]["ratio"], "13")
             html = client.get("/agent/calc", params={**params, "download": "true", "format": "html"})
             self.assertIn("2、4", html.text)
+            summary = "無效數值 0 筆；缺單位 1 筆；無法讀取的列 1 筆。"
+            self.assertIn(summary, exact.text)
+            self.assertIn(summary, html.text)
+            self.assertEqual(out["excluded"], {"invalid_numeric": 0, "missing_unit": 1, "malformed_rows": 1})
+
+    def test_old_confirmation_cannot_switch_to_identical_data_with_a_different_filename(self):
+        with TestClient(app) as client:
+            headers = {"X-Demo-Local": "1", "Content-Type": "application/octet-stream"}
+            data = b"group,value,unit\nM,7,kg\n"
+            for name in ("first.csv", "second.csv"):
+                uploaded = client.post("/analysis/file", headers={**headers, "X-Demo-Filename": name}, content=data)
+                self.assertEqual(uploaded.status_code, 200, uploaded.text)
+                if name == "first.csv":
+                    form = client.get("/agent/calc", params={"q": "value"})
+                    pin = re.search(r'name="sheet_pin" value="([^"]+)"', form.text)
+                    self.assertIsNotNone(pin)
+            params = {"run": "true", "sheet_pin": pin[1], "formula": "SUM(A)", "unit": "unit"}
+            page = client.get("/agent/calc", params=params)
+            self.assertNotIn('id="planned-output"', page.text, "Old confirmation must not calculate against another filename")
+            for fmt in ("json", "html"):
+                with self.subTest(format=fmt):
+                    out = client.get("/agent/calc", params={**params, "download": "true", "format": fmt})
+                    self.assertEqual(out.status_code, 422, "A stale download would show the wrong filename")

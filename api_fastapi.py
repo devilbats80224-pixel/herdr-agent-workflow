@@ -374,7 +374,7 @@ def agent_calculation(request:Request,q:str=Query(default="",max_length=250),
     chat_ready=not cloud_sessions.request_mode.get() and local_models.available("chat")
     name,table=latest_analysis_table(request)
     aliases=calculation_plan.map_columns(table) if table else {}
-    pin=calculation_plan.pin(table) if table else ""
+    pin=calculation_plan.pin(name,table) if table else ""
     proposal,note,result={}, "",None
     try:
         if run:
@@ -397,7 +397,7 @@ def agent_calculation(request:Request,q:str=Query(default="",max_length=250),
                     view={"tool":"表格計算","status":"ok",
                           "answer":f'{len(result["results"])} 組；保留前 50 組供檢視，完整結果可下載 JSON。',
                           "evidence":[result["source"],calculation_plan.human_formula(formula,aliases),
-                                      "排除無效數值 "+str(result["excluded"]["invalid_numeric"])+" 筆",*groups]}
+                                      calculation_plan.exclusion_summary(result),*groups]}
                     return HTMLResponse(studio.standalone_report(q or formula,view,"local"),headers={"Cache-Control":"no-store",
                         "Content-Disposition":'attachment; filename="calculation-result.html"'})
                 return JSONResponse(result,headers={"Cache-Control":"no-store","Content-Disposition":

@@ -102,7 +102,6 @@ class ExamReplicaWorkflow(TestCase):
             self.assertEqual(download.status_code, 200, download.text)
             self.assertEqual(download.headers["content-disposition"], 'attachment; filename="calculation-result.json"')
             result = download.json()
-            # The export identifies the file and aggregates. Row/cell provenance is unverified.
             self.assertEqual(result["source"], table)
             self.assertEqual(result["formula"], formula)
             self.assertEqual(result["columns"], {"A": "燒製收入", "B": "燒製成本"})

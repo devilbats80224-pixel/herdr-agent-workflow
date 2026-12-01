@@ -1273,7 +1273,7 @@ def calculation_page(question,filename,table,aliases,proposal,note,pin,result,pl
         dl=urlencode({"run":"true","download":"true","q":proposal.get("question",""),"sheet_pin":pin,
                       "formula":result["formula"],"group":result["group"],"unit":result["unit"],"percent":str(result["percent"]).lower()})
         body+=f"""<section class="work-card" style="margin-top:1rem" id="planned-output"><h2>計算結果</h2>
-        <p>無效數值 {result["excluded"]["invalid_numeric"]} 筆；缺單位 {result["excluded"]["missing_unit"]} 筆；無法讀取的列 {result["excluded"]["malformed_rows"]} 筆。</p>
+        <p>{escape(calculation_plan.exclusion_summary(result))}</p>
         <a class="work-button" href="/agent/calc?{escape(dl,quote=True)}">下載 JSON</a> <a class="work-button" href="/agent/calc?{escape(dl,quote=True)}&amp;format=html">下載 HTML</a>
         <div style="overflow:auto"><table><thead><tr><th>分組</th><th>單位</th><th>有效筆數</th><th>結果</th><th>計算依據</th></tr></thead><tbody>{''.join(rows)}</tbody></table></div></section>"""
     return layout("/agent","規劃算式","先核對算式和欄位，再用你上傳的整張表計算。",body)

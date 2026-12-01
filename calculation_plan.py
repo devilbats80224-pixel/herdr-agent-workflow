@@ -24,8 +24,13 @@ def map_columns(table):
     eligible=set(numeric_fields(table))
     return {get_column_letter(i):k for i,k in enumerate((k for k in table["fields"] if k in eligible),1)}
 
-def pin(table):
-    return sha256(json.dumps(table,ensure_ascii=False,sort_keys=True,separators=(",",":")).encode()).hexdigest()
+def pin(name, table):
+    return sha256(json.dumps([name, table],ensure_ascii=False,sort_keys=True,separators=(",",":")).encode()).hexdigest()
+
+def exclusion_summary(result):
+    excluded = result["excluded"]
+    return (f'無效數值 {excluded["invalid_numeric"]} 筆；缺單位 {excluded["missing_unit"]} 筆；'
+            f'無法讀取的列 {excluded["malformed_rows"]} 筆。')
 
 def unique_unit(table):
     names=[c for c in table["fields"] if c.casefold() in UNIT_NAMES]
