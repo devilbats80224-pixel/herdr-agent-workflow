@@ -33,7 +33,7 @@ jobs:
         run: npm run build --prefix typed-workbench
       - id: chromium
         working-directory: typed-workbench
-        run: ./node_modules/.bin/playwright install --with-deps chromium
+        run: ./node_modules/.bin/playwright install chromium
       - id: fonts
         run: |
           font="$HOME/.local/share/fonts/NotoSansCJKtc-Regular.otf"
