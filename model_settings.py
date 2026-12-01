@@ -1,5 +1,6 @@
 """Local, non-secret preferences. API access stays explicit; no network on save."""
 import json,os
+from local_catalog import valid as valid_local_choice
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from urllib.parse import urlsplit
@@ -57,11 +58,11 @@ def local_load():
     if not s.is_file():return {"chat":"off","embedding":"character"}
     raw=json.loads(s.read_text())
     chat=raw.get("chat","off");embed=raw.get("embedding","character")
-    return {"chat":chat if chat in {"off","qwen"} else "off",
-            "embedding":embed if embed in {"character","qwen"} else "character"}
+    return {"chat":chat if valid_local_choice("chat",chat) else "off",
+            "embedding":embed if valid_local_choice("embedding",embed) else "character"}
 
 def local_save(data):
-    if set(data)!={"chat","embedding"} or data["chat"] not in {"off","qwen"} or data["embedding"] not in {"character","qwen"}:
+    if set(data)!={"chat","embedding"} or not all(valid_local_choice(kind,data[kind]) for kind in ("chat","embedding")):
         raise ValueError("invalid_local_model_choices")
     file=local_path();file.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
     with NamedTemporaryFile("w",encoding="utf-8",dir=file.parent,delete=False) as tmp:

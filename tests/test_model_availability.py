@@ -44,9 +44,9 @@ class ModelAvailabilityTests(TestCase):
     def test_settings_saved_before_outage_do_not_fake_knowledge_or_chat(self):
         with TestClient(app) as client, patch("model_settings.local_load", return_value={"embedding":"qwen","chat":"qwen"}), patch("local_models.available", return_value=False), patch("local_models.search") as search:
             model_page = client.get("/models").text
-            self.assertEqual(model_page.count('<option value="qwen" disabled>'), 2)
-            self.assertIn('<button disabled>問本地模型</button>', model_page)
-            self.assertIn('系統沒有更改原設定', model_page)
+            self.assertEqual(model_page.count('<option value="qwen" selected disabled>'), 2)
+            self.assertIn('<button type="submit" disabled>生成回答</button>', model_page)
+            self.assertIn('不啟動、下載或切換模型', model_page)
             knowledge = client.get("/knowledge", params={"source":"demo","q":"DEMO-100","mode":"vector"}).text
             self.assertIn('value="vector" disabled', knowledge)
             self.assertIn('本地向量模型目前無法完成查詢', knowledge)

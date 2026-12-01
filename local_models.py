@@ -36,10 +36,28 @@ def _call(kind,payload,*,timeout=25):
         return json.loads(body)
     except (OSError,HTTPError,URLError,TimeoutError) as exc:raise ValueError("local_model_not_running") from exc
 
-def chat(question):
+def _chosen_call(kind, choice, payload, *, timeout=25):
+    if choice=="qwen":
+        return _call(kind,payload,timeout=timeout)
+    import local_catalog
+    return local_catalog.call(kind,choice,payload,timeout=timeout)
+
+def ready_choice(kind, choice):
+    if choice=="qwen":
+        return available(kind)
+    import local_catalog
+    return local_catalog.option(kind,choice) is not None
+
+def label_choice(kind, choice):
+    if choice=="qwen":
+        return MODELS[kind][0]
+    runtime, name=choice.split(":",1)
+    return name+"（"+{"ollama":"Ollama","lmstudio":"LM Studio"}[runtime]+" 本機）"
+
+def chat(question, choice="qwen"):
     q=question.strip()
     if not q or len(q)>350:raise ValueError("invalid_question")
-    r=_call("chat",{"temperature":0,"max_tokens":160,"messages":[{"role":"system","content":"用繁體中文簡短回答。沒有附件或查證工具；不要假稱看過文件。"},{"role":"user","content":q}]})
+    r=_chosen_call("chat",choice,{"temperature":0,"max_tokens":160,"messages":[{"role":"system","content":"用繁體中文簡短回答。沒有附件或查證工具；不要假稱看過文件。"},{"role":"user","content":q}]})
     return _chat_content(r)
 
 def _chat_content(r):
@@ -48,12 +66,12 @@ def _chat_content(r):
     if not isinstance(v,str) or not v.strip():raise ValueError("invalid_local_model_reply")
     return v.strip()
 
-def embeddings(texts,*,timeout=25):
+def embeddings(texts,*,timeout=25,choice="qwen"):
     if not texts or len(texts)>33 or any(not t or len(t)>3500 for t in texts):raise ValueError("local_embedding_input_too_large")
     result=[]
     for i in range(0,len(texts),6):
         block=texts[i:i+6]
-        r=_call("embedding",{"input":block,"encoding_format":"float"},timeout=timeout)
+        r=_chosen_call("embedding",choice,{"input":block,"encoding_format":"float"},timeout=timeout)
         try:
             data=sorted(r["data"],key=lambda x:x["index"])
             if [x["index"] for x in data]!=list(range(len(block))):raise ValueError
@@ -66,6 +84,23 @@ def embeddings(texts,*,timeout=25):
         except (KeyError,TypeError,ValueError) as exc:raise ValueError("invalid_local_embedding_reply") from exc
     if any(len(v)!=len(result[0]) for v in result):raise ValueError("invalid_local_embedding_reply")
     return result
+
+def catalog_ready(kind):
+    """Check the already provisioned runtime's advertised ID; never infer just to scan."""
+    if kind not in MODELS:return False
+    _,alias,port,_=MODELS[kind]
+    try:
+        host,token=_transport()
+        secret=token.read_text().strip()
+        if not secret:return False
+        request=Request(f"http://{host}:{port}/v1/models",headers={"Authorization":"Bearer "+secret})
+        with build_opener(ProxyHandler({}),NoRedirect()).open(request,timeout=0.7) as reply:
+            body=reply.read(100_001)
+        rows=json.loads(body).get("data") if len(body)<=100_000 else None
+        return isinstance(rows,list) and any(isinstance(row,dict) and row.get("id")==alias for row in rows)
+    except (OSError,ValueError,AttributeError):
+        return False
+
 
 def available(kind):
     """Exercise the configured local model with a bounded, synthetic request."""
@@ -152,7 +187,7 @@ def provider_chat(model,question,*,provider="openai"):
 
 
 
-def search(question,chunks,mode):
+def search(question,chunks,mode,*,choice="qwen"):
     from collections import Counter
     from retrieval import retrieve,tokens
     import re
@@ -160,7 +195,7 @@ def search(question,chunks,mode):
     eligible=[row for row in chunks if ids.issubset(set(tokens(row["text"])))]
     if not eligible:return []
     if len(eligible)>32:raise ValueError("local_embedding_input_too_large")
-    qv,*vectors=embeddings(["Instruct: Retrieve document passages that answer the query.\nQuery: "+question]+[x["text"][:3200] for x in eligible])
+    qv,*vectors=embeddings(["Instruct: Retrieve document passages that answer the query.\nQuery: "+question]+[x["text"][:3200] for x in eligible],choice=choice)
     ranked=sorted(((sum(a*b for a,b in zip(qv,v)),row) for v,row in zip(vectors,eligible)),
                   key=lambda x:(-x[0],x[1]["chunk_id"]))
     vector=[z for score,z in ranked if score>=.40]
@@ -173,9 +208,10 @@ def search(question,chunks,mode):
             for i,k in enumerate(ids,1):rank[k]+=1/(60+i)
         chosen=[by_id[k] for k in sorted(rank,key=lambda k:(-rank[k],k))]
     q=set(tokens(question))
+    channel="Qwen3 Embedding" if choice=="qwen" else label_choice("embedding",choice)
     return [{**{k:v for k,v in x.items() if k!="text"},
              "quote":max(x["text"].splitlines(),key=lambda line:len(q.intersection(tokens(line)))),
-             "channels":["Qwen3 Embedding" if mode=="vector" else "BM25／Qwen3 Embedding（RRF）"]} for x in chosen[:3]]
+             "channels":[channel if mode=="vector" else "BM25／"+channel+"（RRF）"]} for x in chosen[:3]]
 
 
 def calculation_proposal(question,columns,other_fields,unit_fields=()):

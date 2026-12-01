@@ -17,6 +17,7 @@ import local_table
 import generic_analysis
 import table_quality
 import local_models
+import local_catalog
 import model_settings
 from zipfile import BadZipFile
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -160,7 +161,7 @@ def show_knowledge(request: Request,q: str|None=Query(default=None,min_length=1,
     q=q or ("DEMO-100 E-402" if source=="demo" else "")
     docs,chunks=local_library.snapshot(request.cookies.get(local_library.COOKIE))
     engine="character" if cloud_sessions.request_mode.get() else model_settings.local_load()["embedding"]
-    embedding_ready=engine!="qwen" or local_models.available("embedding")
+    embedding_ready=engine=="character" or mode=="bm25" or local_models.ready_choice("embedding",engine)
     return HTMLResponse(studio.knowledge(q,mode,source=source,docs=docs,chunks=chunks,embedding_engine=engine,embedding_ready=embedding_ready),headers={"Cache-Control":"no-store","Referrer-Policy":"no-referrer"})
 
 @app.post("/knowledge/files")
@@ -336,7 +337,11 @@ def show_workbook(request:Request,sheet:str|None=Query(default=None,max_length=6
     return HTMLResponse(studio.workbook_page(name,sheets or {},selected,field,result),headers={"Cache-Control":"no-store"})
 
 def workspace_query(request,q,source,sheet,model="bm25",*,embedding_ready=None):
-    if cloud_sessions.request_mode.get():embedding_ready=False
+    cloud=cloud_sessions.request_mode.get()
+    embedding_choice="qwen" if cloud else model_settings.local_load()["embedding"]
+    if embedding_choice=="character":embedding_choice="qwen"
+    if cloud:embedding_ready=False
+    elif model=="qwen" and embedding_choice!="qwen":embedding_ready=local_models.ready_choice("embedding",embedding_choice)
     work_name,work=local_table.get(request.cookies.get(workbook_extract.COOKIE))
     tab_name,tab=latest_analysis_table(request)
     _,mfg=local_table.get(request.cookies.get(local_table.COOKIE))
@@ -347,7 +352,7 @@ def workspace_query(request,q,source,sheet,model="bm25",*,embedding_ready=None):
         tab_name="finance.csv（示範）"
         tab=generic_analysis.read(demo_dir/"finance.csv")
     result=studio.query_tools(q,source,sheet,work_name,work,tab_name,tab,
-                       mfg if source=="local" else default_table,docs,report,model=model,embedding_ready=embedding_ready) if q else None
+                       mfg if source=="local" else default_table,docs,report,model=model,embedding_ready=embedding_ready,embedding_choice=embedding_choice) if q else None
     return work,result
 
 @app.get("/agent",response_class=HTMLResponse)
@@ -360,9 +365,11 @@ def show_agent(request:Request,line: str|None=Query(default=None,pattern=r"^[\w.
     source=source or "local"
     if q and source=="local" and calculation_plan.needs_plan(q):
         return RedirectResponse("/agent/calc?"+urlencode({"q":q}),status_code=303)
-    embedding_ready=not cloud_sessions.request_mode.get() and local_models.available("embedding")
+    selected_embed="qwen" if cloud_sessions.request_mode.get() else model_settings.local_load()["embedding"]
+    if selected_embed=="character":selected_embed="qwen"
+    embedding_ready=not cloud_sessions.request_mode.get() and local_models.ready_choice("embedding",selected_embed)
     work,result=workspace_query(request,q,source,sheet,model,embedding_ready=embedding_ready)
-    return HTMLResponse(studio.agent_chat(q,source,work,sheet,result,model=model,embedding_ready=embedding_ready,chat_options=chat_options(request=request),selected_chat=selected_chat_model(),has_upload=any(request.cookies.get(k) for k in (local_library.COOKIE,generic_analysis.COOKIE,local_table.COOKIE,workbook_extract.COOKIE))),headers={"Cache-Control":"no-store"})
+    return HTMLResponse(studio.agent_chat(q,source,work,sheet,result,model=model,embedding_ready=embedding_ready,embedding_choice=selected_embed,chat_options=chat_options(request=request),selected_chat=selected_chat_model(),has_upload=any(request.cookies.get(k) for k in (local_library.COOKIE,generic_analysis.COOKIE,local_table.COOKIE,workbook_extract.COOKIE))),headers={"Cache-Control":"no-store"})
 
 @app.get("/agent/calc",response_class=HTMLResponse)
 def agent_calculation(request:Request,q:str=Query(default="",max_length=250),
@@ -606,19 +613,26 @@ def general_analysis(request:Request,sample:TableExample="local",
 
 class LocalModelPrefs(BaseModel):
     model_config=ConfigDict(extra="forbid")
-    chat:Literal["off","qwen"]
-    embedding:Literal["character","qwen"]
+    chat:str=Field(min_length=1,max_length=210)
+    embedding:str=Field(min_length=1,max_length=210)
 
 class LocalChatRequest(BaseModel):
     model_config=ConfigDict(extra="forbid")
     question:str=Field(min_length=1,max_length=350)
-    model:str|None=Field(default=None,max_length=110)
+    model:str|None=Field(default=None,max_length=210)
 
 @app.get("/models",response_class=HTMLResponse)
 def get_local_models(request:Request):
     status=model_status()
     prefs={"chat":"off","embedding":"character"} if cloud_sessions.request_mode.get() else model_settings.local_load()
-    return HTMLResponse(studio.model_picker(prefs,status,chat_options(status["chat"],request=request),selected_chat_model()),headers={"Cache-Control":"no-store"})
+    return HTMLResponse(studio.model_picker(prefs,status,chat_options(status["chat"],request=request),selected_chat_model(),
+        () if cloud_sessions.request_mode.get() else local_catalog.discover()),headers={"Cache-Control":"no-store"})
+
+@app.get("/models/catalog")
+def get_model_catalog():
+    if cloud_sessions.request_mode.get():raise HTTPException(403,"local_catalog_only")
+    return JSONResponse({"models":local_catalog.discover(),"builtins":{kind:local_models.catalog_ready(kind) for kind in local_models.MODELS}},
+                        headers={"Cache-Control":"no-store"})
 
 @app.get("/models/status")
 def get_model_status():
@@ -634,7 +648,8 @@ def selected_chat_model():
     provider=local_models.provider_id(prefs["chat_url"])
     if hosted and provider:
         return provider+":"+hosted
-    return "local:qwen" if model_settings.local_load()["chat"]=="qwen" else ""
+    chat=model_settings.local_load()["chat"]
+    return "local:qwen" if chat=="qwen" else "" if chat=="off" else chat
 
 
 def chat_options(local_ready=None,*,request=None):
@@ -643,6 +658,9 @@ def chat_options(local_ready=None,*,request=None):
         return []
     offline=[] if cloud else [{"id":"local:qwen","label":"Qwen2.5-Coder 1.5B（本機）",
                               "ready":local_models.available("chat") if local_ready is None else local_ready}]
+    if not cloud:
+        offline += [{"id":row["id"],"label":local_models.label_choice("chat",row["id"]),"ready":row["state"]=="available"}
+                    for row in local_catalog.discover() if "chat" in row["kinds"]]
     return offline+[
         {"id":provider+":"+model,"label":model+"（"+label+" · 已列出，尚未試跑）","ready":True}
         for provider,(_,label) in local_models.HOSTED_MODELS.items()
@@ -653,7 +671,9 @@ def chat_options(local_ready=None,*,request=None):
 def save_local_models(request:Request,body:LocalModelPrefs):
     if request.headers.get("x-demo-local")!="1":raise HTTPException(403,"local_action_required")
     prefs=body.model_dump()
-    if any(prefs[kind]=="qwen" and not local_models.available(kind) for kind in prefs):
+    if cloud_sessions.request_mode.get():raise HTTPException(403,"local_catalog_only")
+    if any(not local_catalog.valid(kind,prefs[kind]) for kind in prefs):raise HTTPException(422,"invalid_local_model_choices")
+    if any(prefs[kind] not in {"off","character"} and not local_models.ready_choice(kind,prefs[kind]) for kind in prefs):
         raise HTTPException(503,"local_model_unavailable")
     model_settings.local_save(prefs)
     return {"status":"saved"}
@@ -663,17 +683,23 @@ def try_chat(request:Request,body:LocalChatRequest):
     if request.headers.get("x-demo-local")!="1":raise HTTPException(403,"local_action_required")
     if not body.question.strip():raise HTTPException(422,"question_required")
     requested=body.model
-    if cloud_sessions.request_mode.get():
+    cloud=cloud_sessions.request_mode.get()
+    local=requested is None or requested=="local:qwen" or requested.startswith(("ollama:","lmstudio:"))
+    if cloud:
         if not getattr(request.state,"cloud_owner",False):raise HTTPException(401,"cloud_owner_login_required")
-        if requested is None or requested=="local:qwen":raise HTTPException(503,"cloud_local_model_unavailable")
-    if requested is None and model_settings.local_load()["chat"]!="qwen":
-        raise HTTPException(409,"chat_model_not_selected")
+        if local:raise HTTPException(503,"cloud_local_model_unavailable")
+    if requested is None:
+        choice=model_settings.local_load()["chat"]
+        if choice=="off":raise HTTPException(409,"chat_model_not_selected")
+    else:
+        choice="qwen" if requested=="local:qwen" else requested
     try:
-        if requested is None or requested=="local:qwen":
-            if not local_models.available("chat"):raise ValueError("local_model_unavailable")
-            answer=local_models.chat(body.question)
-            label="Qwen2.5-Coder 1.5B"
-        elif ":" in requested:
+        if local:
+            if not local_catalog.valid("chat",choice) or not local_models.ready_choice("chat",choice):
+                raise ValueError("local_model_unavailable")
+            answer=local_models.chat(body.question) if choice=="qwen" else local_models.chat(body.question,choice)
+            label=local_models.label_choice("chat",choice)
+        elif requested and ":" in requested:
             provider,model=requested.split(":",1)
             if provider not in local_models.HOSTED_MODELS:raise ValueError("unknown_chat_model")
             answer,actual_model=local_models.provider_chat(model,body.question,provider=provider)

@@ -375,11 +375,12 @@ def document_case_card(source,question,mode):
 
 def knowledge(question,mode,*,source="demo",docs=(),chunks=(),embedding_engine="character",embedding_ready=True):
     corpus=retrieval.load_docs(DEMO/"docs") if source=="demo" else chunks
-    semantic=embedding_engine=="qwen" and mode!="bm25"
+    semantic=embedding_engine!="character" and mode!="bm25"
+    embedding_label=local_models.label_choice("embedding",embedding_engine) if semantic else ""
     model_error=None
     try:
         if semantic and not embedding_ready:raise ValueError("local_model_unavailable")
-        hits=(local_models.search(question,corpus,mode) if semantic else local_hybrid(question,corpus,mode)) if question else []
+        hits=((local_models.search(question,corpus,mode) if embedding_engine=="qwen" else local_models.search(question,corpus,mode,choice=embedding_engine)) if semantic else local_hybrid(question,corpus,mode)) if question else []
     except ValueError as exc:
         model_error=str(exc);hits=[]
     scenario=exam_cases.intent(question) if source=="demo" and not model_error else None
@@ -389,7 +390,7 @@ def knowledge(question,mode,*,source="demo",docs=(),chunks=(),embedding_engine="
         "bm25":("關鍵字搜尋（只用 BM25）","關鍵字檢索（BM25 排名）：比對詞彙並依相關性排序，不計算向量。"),
         "vector":(("語意搜尋" if semantic else "字元相似搜尋"),"字元向量（TF-IDF）：用相鄰兩字元為一組，比較餘弦相似度；不跑 BM25，也不呼叫語意模型。"),
     }
-    blocked=embedding_engine=="qwen" and not embedding_ready
+    blocked=embedding_engine!="character" and not embedding_ready
     input_mode="bm25" if blocked else mode
     radios="".join(f'<label class="mode"><input type="radio" name="mode" value="{key}"'+
                    (' checked' if key==input_mode else '')+
@@ -402,8 +403,8 @@ def knowledge(question,mode,*,source="demo",docs=(),chunks=(),embedding_engine="
     examples=[(title,q) for title,q in exam_cases.CASES if title not in {"文件沒寫","版本互相衝突","告警後怎麼辦"}]
     body+=('<div class="samples">'+"".join(f'<a data-knowledge-example href="/knowledge?{urlencode({"q":q,"mode":mode,"source":"demo"})}#search-results">{title}</a>' for title,q in examples)+'</div>' if source=="demo" else '<p class="muted">現在只查你上傳的文件。想看練習題，切回「內建練習」。</p>')+'</section>'
     mode_label={"hybrid":"混合檢索｜BM25 + 本機字元向量 + RRF","bm25":"關鍵字檢索｜BM25","vector":"向量檢索｜本機字元向量 + cosine"}[mode]
-    if semantic:mode_label="混合檢索｜BM25 + Qwen3 Embedding + RRF" if mode=="hybrid" else "向量檢索｜Qwen3 Embedding"
-    mode_desc=(("關鍵字檢索（BM25 排名）＋本機語意向量（Qwen3 Embedding），再用 RRF 合併名次。" if mode=="hybrid" else "本機語意向量（Qwen3 Embedding），不跑 BM25。")+"不呼叫外部服務。") if semantic else labels[mode][1]
+    if semantic:mode_label=f"混合檢索｜BM25 + {escape(embedding_label)} + RRF" if mode=="hybrid" else f"向量檢索｜{escape(embedding_label)}"
+    mode_desc=((f"關鍵字檢索（BM25 排名）＋本機語意向量（{escape(embedding_label)}），再用 RRF 合併名次。" if mode=="hybrid" else f"本機語意向量（{escape(embedding_label)}），不跑 BM25。")+"不呼叫外部服務。") if semantic else labels[mode][1]
     body+=f'<div id="search-results" aria-live="polite"><span class="tag">{mode_label}</span> <span class="tag">抽取原文 · 不生成</span><p class="result-note">{mode_desc} 設備編號在三種模式都要求完整對上。<a href="/models">切換本地模型</a></p>'
     title="本地向量模型目前無法完成查詢" if model_error else "來源衝突，暫不給單一答案" if outcome=="conflict" else ("找到可引用片段" if hits else ("請輸入問題" if not question else "查無可引用資料"))
     tone='warning' if model_error or outcome=='conflict' else 'neutral' if not hits else 'success'
@@ -782,11 +783,69 @@ def integration(line,source,filename,code,data,prefs):
 
 LOCAL_MODELS_SCRIPT="""
 <script>
-const lf=document.querySelector('#local-model-picker'),lm=document.querySelector('#local-model-msg'),tf=document.querySelector('#local-model-check'),tm=document.querySelector('#local-chat-result');
-lf.onsubmit=async e=>{e.preventDefault();const b=lf.querySelector('button');b.disabled=true;lm.textContent='儲存中…';
-try{const r=await fetch('/models/settings',{method:'POST',headers:{'X-Demo-Local':'1','Content-Type':'application/json'},body:JSON.stringify(Object.fromEntries(new FormData(lf)))});if(r.ok){window.location.reload();return;}lm.textContent='沒有儲存。模型可能未連線，請重新檢查。';}catch{lm.textContent='沒有連上本機。';}finally{b.disabled=false;}};
-tf.onsubmit=async e=>{e.preventDefault();const b=tf.querySelector('button');b.disabled=true;tm.textContent='本地模型正在回答…';
-try{const r=await fetch('/models/chat',{method:'POST',headers:{'X-Demo-Local':'1','Content-Type':'application/json'},body:JSON.stringify(Object.fromEntries(new FormData(tf)))});const j=await r.json();tm.textContent=r.ok?j.answer:(j.detail==='chat_model_not_selected'?'請先選聊天模型後按儲存。':'暫時沒有收到本地模型回答。請先雙擊「啟動本地模型.command」。');}catch{tm.textContent='無法連到本機。';}finally{b.disabled=false;}};
+(()=>{
+ const form=document.querySelector('#local-model-picker'),message=document.querySelector('#local-model-msg');
+ const catalog=document.querySelector('[data-local-catalog]'),refresh=document.querySelector('#refresh-local-catalog');
+ const test=document.querySelector('[data-draft-chat]'), select=test.querySelector('select');
+ let scanning=false;
+ const states={available:'可用',installed:'已安裝，尚未載入',offline:'已安裝，服務未連線',unverified:'已安裝，尚未確認用途'};
+ function add(target, key, title, ready){
+   let option=[...target.options].find(x=>x.value===key);
+   if(!option){option=new Option('',key);target.add(option);}
+   option.textContent=title; option.disabled=!ready;
+ }
+ async function scan(){
+   if(scanning)return;scanning=true;refresh.disabled=true;
+   try{
+     const r=await fetch('/models/catalog',{cache:'no-store'});
+     if(!r.ok)throw Error();
+     const data=await r.json();
+     const rows=data.models, saved=select.value;
+     const live=new Set(rows.map(r=>r.id));
+     const lists=[form.elements.chat,form.elements.embedding,select];
+     for(const list of lists)for(const o of list.options){
+       if(/^(ollama|lmstudio):/.test(o.value)&&!live.has(o.value)){o.disabled=true;if(!o.textContent.includes('未偵測'))o.textContent+='（未偵測）';}
+     }
+     catalog.replaceChildren();
+     for(const row of rows){
+       const li=document.createElement('li');
+       const label=row.label+' · '+row.provider;
+       li.textContent=label+'：'+(states[row.state]||'尚未確認')+' · '+(row.kinds.map(k=>k==='chat'?'聊天':'向量').join('／')||'用途未確認');
+       catalog.append(li);
+       for(const kind of row.kinds){
+         const enabled=row.state==='available';
+         const title=label+(enabled?'':'（'+(states[row.state]||'尚未確認')+'）');
+         add(form.elements[kind],row.id,title,enabled);
+         if(kind==='chat')add(select,row.id,title,enabled);
+       }
+     }
+     for(const [kind,label] of [['chat','Qwen2.5-Coder 1.5B'],['embedding','Qwen3 Embedding 0.6B']]){
+       const ready=data.builtins[kind]===true;
+       const li=document.createElement('li');
+       li.textContent=label+' · 既有本機模型：'+(ready?'可用':'未連線');
+       catalog.prepend(li);
+       add(form.elements[kind],'qwen',label+(ready?'（本機）':'（未連線）'),ready);
+       if(kind==='chat')add(select,'local:qwen',label+(ready?'（本機）':'（未連線）'),ready);
+     }
+     if([...select.options].some(o=>o.value===saved))select.value=saved;
+     test.dispatchEvent(new Event('runtime-catalog'));
+     document.querySelector('#catalog-status').textContent='已更新本機模型';
+   }catch{document.querySelector('#catalog-status').textContent='暫時無法更新，保留上次檢查結果。';}
+   finally{scanning=false;refresh.disabled=false;}
+ }
+ refresh.onclick=scan;
+ window.setInterval(()=>{if(document.visibilityState==='visible')scan()},20000);
+ document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')scan()});
+ form.onsubmit=async e=>{
+   e.preventDefault();const button=form.querySelector('button');button.disabled=true;message.textContent='儲存中…';
+   const payload={chat:form.elements.chat.value,embedding:form.elements.embedding.value};
+   try{
+     const r=await fetch('/models/settings',{method:'POST',headers:{'X-Demo-Local':'1','Content-Type':'application/json'},body:JSON.stringify(payload)});
+     message.textContent=r.ok?'已儲存本機預設；試聊可直接切換，不會清掉你打的字。':'沒有儲存。請確認你選的模型仍可用。';
+   }catch{message.textContent='無法連上本機。'}finally{button.disabled=false;}
+ };
+ scan();
+})();
 </script>"""
 
 CHAT_SWITCH_SCRIPT="""
@@ -808,22 +867,24 @@ CHAT_SWITCH_SCRIPT="""
      if([...select.options].some(o=>o.value===saved))select.value=saved;
    }
  }catch{}
- function refresh(){
+ let inFlight=false;
+ function refresh(resetStatus=true){
    const chosen=select.selectedOptions[0];
    const enabled=!!chosen?.value&&!chosen.disabled;
    const anyReady=[...select.options].some(o=>o.value&&!o.disabled);
    label.textContent='目前選用聊天模型：'+(chosen?.value?chosen.textContent:'未選擇');
-   button.disabled=!enabled;
-   question.disabled=!enabled;
-   status.textContent=anyReady?'':'沒有可用模型，無法生成回答';
+   if(!inFlight)button.disabled=!enabled;
+   question.disabled=!enabled&&!form.hasAttribute('data-draft-chat');
+   if(resetStatus&&!inFlight)status.textContent=anyReady?'':'沒有可用模型，無法生成回答';
  }
  refresh();
+ form.addEventListener('runtime-catalog',()=>refresh(false));
  select.onchange=()=>{try{localStorage.setItem(key,select.value);}catch{}refresh();current.textContent='本次實際使用：尚未生成';};
  form.onsubmit=async(e)=>{
    e.preventDefault();
    const model=select.value;
-   if(!model||select.selectedOptions[0]?.disabled)return;
-   button.disabled=true;select.disabled=true;status.textContent='模型正在回答…';
+   if(inFlight||!model||select.selectedOptions[0]?.disabled)return;
+   inFlight=true; button.disabled=true;select.disabled=true;status.textContent='模型正在回答…';
    current.textContent='本次實際使用：尚未生成';
    try{
      const r=await fetch('/models/chat',{method:'POST',headers:{'X-Demo-Local':'1','Content-Type':'application/json'},
@@ -839,13 +900,13 @@ CHAT_SWITCH_SCRIPT="""
      current.textContent='本次實際使用：'+j.model;
      status.textContent=j.answer;
    }catch{status.textContent='無法連到模型服務，沒有生成回答。';}
-   finally{select.disabled=false;button.disabled=!select.value||select.selectedOptions[0]?.disabled;question.disabled=button.disabled;}
+   finally{inFlight=false;select.disabled=false;button.disabled=!select.value||select.selectedOptions[0]?.disabled;question.disabled=button.disabled&&!form.hasAttribute('data-draft-chat');}
  };
 })();
 </script>"""
 
 
-def chat_switch(options,selected=""):
+def chat_switch(options,selected="",*,allow_draft=False):
     choices=['<option value="">不使用聊天模型</option>']
     options=list(options)
     if selected and not any(row["id"]==selected for row in options):
@@ -861,41 +922,45 @@ def chat_switch(options,selected=""):
     disabled="" if enabled else " disabled"
     initial=next((row["label"] for row in options if row["id"]==selected),"未選擇")
     empty="" if any_ready else "沒有可用模型，無法生成回答"
-    return f"""<form data-chat-switch><label for="chat-switch">聊天模型</label><select id="chat-switch">{''.join(choices)}</select>
-    <p data-selected-chat>目前選用聊天模型：{escape(initial)}</p><p><a href="">重新檢查模型</a></p>
+    hint='<small>可以先打字。選到可用聊天模型後，就能送出；不必先儲存預設。</small>' if allow_draft else ''
+    return f"""<form data-chat-switch{' data-draft-chat' if allow_draft else ''}><label for="chat-switch">聊天模型</label><select id="chat-switch">{''.join(choices)}</select>
+    <p data-selected-chat>目前選用聊天模型：{escape(initial)}</p>{hint}
     <p>這裡是獨立的模型聊天，不會附上你上傳的文件或表格。若選雲端模型，只送出這裡輸入的問題。</p>
-    <label for="chat-question">聊天問題</label><input id="chat-question" required maxlength="350"{disabled}>
+    <label for="chat-question">聊天問題</label><input id="chat-question" required maxlength="350"{"" if allow_draft else disabled}>
     <button type="submit"{disabled}>生成回答</button><p data-used-chat>本次實際使用：尚未生成</p>
     <pre data-generated-chat role="status">{empty}</pre></form>"""+CHAT_SWITCH_SCRIPT
 
 
-def model_picker(settings,status,chat_options=(),selected_chat=""):
+def model_picker(settings,status,chat_options=(),selected_chat="",catalog=()):
     if cloud_sessions.request_mode.get():
         return layout("/models","模型與連線","選擇已設定的雲端模型；本機模型只在 Mac 版可用。",
                       '<section class="library-board"><h2>私人模型區</h2><p>公開資料檢索不需要模型。要用已設定的 API，請先由擁有者登入。</p>'
                       '<p><a href="/owner/">登入私人模型區</a></p>'+chat_switch(chat_options,selected_chat)+'</section>')
-    def options(name,choices):
-        selected=settings[name] if status[name] else choices[0][0]
-        return ''.join(model_option(k,label,selected,status[name]) for k,label in choices)
-    def status_text(kind):
-        return "可用" if status[kind] else "未連線或未通過測試"
-    can_chat=status["chat"] and settings["chat"]=="qwen"
-    chat_disabled="" if can_chat else " disabled"
-    saved_unavailable=any(settings[kind]=="qwen" and not status[kind] for kind in status)
-    selection_note="<p>先前選的模型目前不可用；系統沒有更改原設定。請重新連線，或明確儲存免模型選項。</p>" if saved_unavailable else ""
-    chat=options("chat",[("off","不使用聊天模型"),("qwen","Qwen2.5-Coder 1.5B（本機）")])
-    embed=options("embedding",[("character","本機字元向量（免模型，隨時可用）"),("qwen","Qwen3 Embedding 0.6B（本機語意模型）")])
-    return layout("/models","本地模型","離線也能分別決定誰找文件、誰回答。外部 API 另外設定。",f"""
-    <div class="stepbar"><span>01 雙擊「啟動本地模型.command」</span><span>02 選模型</span><span>03 儲存或試聊</span></div>
-    <section class="library-board"><h2>選擇並儲存</h2>
-      <p>聊天模型：{status_text("chat")} · 語意模型：{status_text("embedding")}。<a href="/models">重新檢查模型</a></p>{selection_note}
-      <form id="local-model-picker"><label>文件檢索 <select name="embedding">{embed}</select></label><label>聊天 <select name="chat">{chat}</select></label><button>儲存本地模型</button></form>
-      <p id="local-model-msg" role="status"></p><small>選本地語意模型後，在文件頁用「混合搜尋」或「語意搜尋」。關鍵字檢索（BM25 排名）不呼叫模型。字元向量（TF-IDF）以相鄰兩字元為一組並比較餘弦相似度，不是 Qwen3 語意向量。</small>
+    def options(kind,default,label):
+        rows=[(default,True),(("qwen",label),status[kind])]
+        rows += [((row["id"],row["label"]+" · "+row["provider"]),row["state"]=="available") for row in catalog if kind in row["kinds"]]
+        known={item[0] for item,_ in rows}
+        if settings[kind] not in known:
+            rows.append(((settings[kind],settings[kind]),False))
+        return ''.join(f'<option value="{escape(key,quote=True)}"'
+                       f'{" selected" if key==settings[kind] else ""}{"" if ready else " disabled"}>'
+                       f'{escape(title)}{"" if ready else "（目前不可用）"}</option>'
+                       for (key,title),ready in rows)
+    chat=options("chat",("off","不使用聊天模型"),"Qwen2.5-Coder 1.5B（本機）")
+    embed=options("embedding",("character","字元向量（免模型）"),"Qwen3 Embedding 0.6B（本機）")
+    local_chat=[entry for entry in chat_options if entry["id"].startswith(("local:","ollama:","lmstudio:"))]
+    chosen=selected_chat if selected_chat.startswith(("local:","ollama:","lmstudio:")) else ""
+    return layout("/models","本地模型","偵測這台 Mac 的本機模型，分別選擇聊天與文件檢索。",f"""
+    <section class="library-board"><h2>測試聊天模型</h2>{chat_switch(local_chat,chosen,allow_draft=True)}</section>
+    <section class="library-board"><h2>本機模型清單</h2>
+      <p>自動重新檢查本機模型。不啟動、下載或切換模型；只顯示已辨識的支援環境。</p>
+      <button id="refresh-local-catalog" type="button">立即重新偵測</button> <span id="catalog-status" role="status"></span>
+      <ul data-local-catalog aria-label="偵測到的本機模型"></ul>
     </section>
-    <section class="library-board"><h2>測試聊天模型</h2><p>只是試聊，不會讀你上傳的附件，也不冒充有來源的回答。</p>
-      <form id="local-model-check"><label for="probe">問題</label><input id="probe" name="question" required maxlength="350" value="請只回答：本機模型測試"{chat_disabled}><button{chat_disabled}>問本地模型</button></form>
-      <pre id="local-chat-result" role="status"></pre>
-    </section><section class="library-board"><h2>切換聊天模型</h2>{chat_switch(chat_options,selected_chat)}</section><p><a href="/integration">外部 API 的設定入口</a></p>"""+LOCAL_MODELS_SCRIPT)
+    <section class="library-board"><h2>儲存預設</h2>
+      <form id="local-model-picker"><label>文件檢索 <select name="embedding">{embed}</select></label><label>聊天 <select name="chat">{chat}</select></label><button>儲存本機預設</button></form>
+      <p id="local-model-msg" role="status"></p><small>選本地語意模型後，文件頁的混合搜尋會使用它。BM25 或字元向量不呼叫模型。</small>
+    </section><p><a href="/integration">外部 API 的設定入口</a></p>"""+LOCAL_MODELS_SCRIPT)
 
 
 WORKBOOK_SCRIPT="""<script>
@@ -952,10 +1017,10 @@ EXAMPLES=(
 AGENT_MODELS={
     "bm25":"關鍵字搜尋（BM25 排名，免模型）",
     "character":"混合搜尋：關鍵字＋字元相似（免模型）",
-    "qwen":"混合搜尋：關鍵字＋語意（Qwen3 Embedding 0.6B）",
+    "qwen":"混合搜尋：關鍵字＋所選語意模型",
 }
 
-def query_tools(question,source,sheet,work_name,work,tab_name,tab,mfg,docs,report,model="bm25",*,embedding_ready=None):
+def query_tools(question,source,sheet,work_name,work,tab_name,tab,mfg,docs,report,model="bm25",*,embedding_ready=None,embedding_choice="qwen"):
     import generic_analysis
     import workbook_extract
     q=question.strip()
@@ -1009,17 +1074,18 @@ def query_tools(question,source,sheet,work_name,work,tab_name,tab,mfg,docs,repor
         corpus=retrieval.load_docs(DEMO/"docs") if source=="demo" else docs
         question=q.removeprefix("查文件 ").removeprefix("搜尋 ")
         used="未使用模型"
-        tool="文件檢索｜"+{"bm25":"BM25","character":"BM25 + 本機字元向量","qwen":"BM25 + Qwen3 Embedding"}[model]
+        model_label=local_models.label_choice("embedding",embedding_choice)
+        tool="文件檢索｜"+{"bm25":"BM25","character":"BM25 + 本機字元向量","qwen":"BM25 + "+model_label}[model]
         if model=="qwen":
             ids={t for t in retrieval.tokens(question) if re.search("[a-z]",t) and re.search("[0-9]",t)}
             eligible=any(ids.issubset(set(retrieval.tokens(x["text"]))) for x in corpus)
             try:
-                ready=local_models.available("embedding") if embedding_ready is None else embedding_ready
+                ready=local_models.ready_choice("embedding",embedding_choice) if embedding_ready is None else embedding_ready
                 if not ready:raise ValueError("local_model_unavailable")
-                hits=local_models.search(question,corpus,"hybrid") if eligible else []
+                hits=(local_models.search(question,corpus,"hybrid") if embedding_choice=="qwen" else local_models.search(question,corpus,"hybrid",choice=embedding_choice)) if eligible else []
             except ValueError:
-                return resp(tool,"model_unavailable","未能取得所選本機模型的結果。請確認模型已啟動，或改用免模型模式。",used="Qwen3 Embedding 0.6B（未完成）")
-            if eligible:used="Qwen3 Embedding 0.6B"
+                return resp(tool,"model_unavailable","未能取得所選本機模型的結果。請確認模型已啟動，或改用免模型模式。",used=model_label+"（未完成）")
+            if eligible:used=model_label
         else:
             hits=local_hybrid(question,corpus,"hybrid" if model=="character" else "bm25")
         intent=exam_cases.intent(question) if source=="demo" else None
@@ -1038,7 +1104,7 @@ def model_option(key,label,selected,ready):
     return f'<option value="{key}"{attrs}>{label}{suffix}</option>'
 
 
-def agent_chat(question,source,work,sheet,result,model="bm25",has_upload=False,*,embedding_ready=True,chat_options=(),selected_chat=""):
+def agent_chat(question,source,work,sheet,result,model="bm25",has_upload=False,*,embedding_ready=True,chat_options=(),selected_chat="",embedding_choice="qwen"):
     displayed_model="bm25" if model=="qwen" and not embedding_ready else model
     query=escape(question or "",quote=True)
     ex=''.join(f'<a href="/agent?{urlencode({"q":q,"source":"demo","model":displayed_model})}">{label}</a>' for label,q in EXAMPLES)
@@ -1046,7 +1112,7 @@ def agent_chat(question,source,work,sheet,result,model="bm25",has_upload=False,*
     ws=''.join(f'<option{" selected" if k==sheet else ""}>{escape(k)}</option>' for k in (work or {}))
     sheet_field=f'<label>Excel 工作表 <select name="sheet">{ws}</select></label>' if ws else ""
     identity=figma_theme.icon("spark")
-    model_options=''.join(model_option(k,label,displayed_model,embedding_ready) for k,label in AGENT_MODELS.items())
+    model_options=''.join(model_option(k,label if k!="qwen" else label+"（"+escape(local_models.label_choice("embedding",embedding_choice))+"）",displayed_model,embedding_ready) for k,label in AGENT_MODELS.items())
     model_select=f'<label for="agent-model">文件檢索方式</label><select id="agent-model" name="model">{model_options}</select>'
     model_note="本次使用："+result["model"] if result else "尚未查詢"
     body=f'<div class="agent-layout"><section class="work-card"><div class="agent-identity"><span>{identity}</span><div><strong>資料助理</strong><small>{"內建合成示範" if source=="demo" else ("雲端暫存資料" if cloud_sessions.request_mode.get() else "本機資料 · 不連外")}</small><small class="agent-model-status">{escape(model_note)}</small></div></div>'
