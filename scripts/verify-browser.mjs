@@ -151,6 +151,7 @@ try {
           forms:[...document.querySelectorAll('main form,main input:not([type=hidden]),main select,main button')].filter(el=>el.getClientRects().length).map(el=>{
             const box=el.getBoundingClientRect();return {name:el.tagName+'#'+el.id,left:box.left,right:box.right};
           }).filter(el=>el.left < -1 || el.right>root.clientWidth+1),
+          controls:[...document.querySelectorAll('main input:not([type=hidden]),main select,main button,main textarea,main summary')].map(el=>({kind:el.tagName.toLowerCase(),key:el.id||el.name||el.closest('form')?.id||null,visible:!!el.getClientRects().length,disabled:el.disabled===true})),
           nav:nav.map(el=>[Math.round(el.getBoundingClientRect().height),el.getBoundingClientRect().right]),
           overflowing:[...document.querySelectorAll('main *')].filter(el=>el.getBoundingClientRect().right>root.clientWidth+1 && !el.closest('table,pre')).slice(0,8).map(el=>el.tagName+'.'+el.className)};
       })()`);
@@ -158,6 +159,7 @@ try {
     }
   }
   writes.mobile=mobile;
+  writes.controlInventory=mobile.filter(r=>r.requested===390).map(({route,controls})=>({route,controls,evidence:'inventory, not interaction'}));
   assert.deepEqual(mobile.filter(r=>r.viewport!==r.width || r.viewport!==r.requested || r.forms.length || r.nav.some(([height,right])=>height<44 || right>r.viewport+1))
     .map(({route,viewport,width,overflowing,forms,nav})=>({route,viewport,width,overflowing,forms,nav})), [], 'Mobile layout must fit and primary navigation needs 44px touch targets');
   // Use actual emulated touch events, not programmatic clicks, for mobile controls.
@@ -168,9 +170,9 @@ try {
   async function tap(selector) {
     const pos=await run(`(() => {const el=document.querySelector(${JSON.stringify(selector)}); if(!el) return null;
       el.scrollIntoView({block:'center',inline:'nearest'});
-      const r=el.getBoundingClientRect(); return {x:r.x+r.width/2,y:r.y+r.height/2,width:r.width,height:r.height};})()`);
+      const r=el.getBoundingClientRect(); return {x:r.x+r.width/2,y:r.y+r.height/2,width:r.width,height:r.height,viewport:document.documentElement.clientWidth};})()`);
     assert(pos && pos.width>0 && pos.height>=44, 'Expected visible 44px touch target: '+selector);
-    assert(pos.x>0 && pos.x<320 && pos.y>0 && pos.y<850,'Touch target is on screen: '+selector);
+    assert(pos.x>0 && pos.x<pos.viewport && pos.y>0 && pos.y<850,'Touch target is on screen: '+selector);
     await cmd('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:pos.x,y:pos.y}]});
     await cmd('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
   }
@@ -258,6 +260,27 @@ try {
     await until(()=>run("document.querySelector('[data-generated-chat]').textContent==='收到：只在本機回答'"),'selected model generates the on-device fixture reply');
     assert.match(await run("document.querySelector('[data-used-chat]').textContent"),/fixture-chat.*Ollama/);
     writes.modelTrial='Draft entered before model selection; reload-free discovery, submit, and exact runtime attribution verified';
+  }
+  if (!cloudFixture) {
+    await cmd('Emulation.setDeviceMetricsOverride',{width:390,height:850,deviceScaleFactor:1,mobile:true});
+    await cmd('Page.navigate',{url:base+'/'});
+    await until(()=>run("document.readyState==='complete' && !!document.querySelector('.mfg-search #line')"),'manufacturing controls');
+    await tap('.mfg-search #line');
+    await cmd('Input.insertText',{text:'L1'});
+    await run("document.querySelector('.mfg-search #sample').value='csv'");
+    await tap('.mfg-search button');
+    await until(()=>run("new URL(location.href).searchParams.get('line')==='L1' && document.querySelector('main').innerText.includes('3.40%')"),'manufacturing CSV result');
+    await cmd('Page.navigate',{url:base+'/extract?file=pdf&source=demo'});
+    await until(()=>run("document.readyState==='complete' && !!document.querySelector('#fields')"),'field selectors');
+    await run("document.querySelector('#fields').value='Asset,Status,Owner'");
+    await tap('#fields + button');
+    await until(()=>run("new URL(location.href).searchParams.get('fields')==='Asset,Status,Owner' && document.querySelector('main').innerText.includes('Owner')"),'extract PDF fields via form');
+    await cmd('Page.navigate',{url:base+'/integration'});
+    await until(()=>run("document.readyState==='complete' && !!document.querySelector('#api-prefs')"),'local settings');
+    await run("document.querySelector('#api-chat_url').value='https://example.invalid/not-a-provider';document.querySelector('#api-chat_model').value='fixture'");
+    await tap('#api-prefs button');
+    await until(()=>run("document.querySelector('#config-status').textContent.includes('聊天網址請用 HTTPS')"),'unsupported settings are rejected');
+    writes.additionalFormFlows=['manufacturing line + source → 3.40%', 'PDF fields submit → extract form response', 'unapproved model endpoint → invalid settings feedback'];
   }
   writeFileSync(join(evidence,'report.json'),JSON.stringify({status:'pass',...writes},null,2)+'\n');
   console.log('DOCUMENT_BROWSER_VERIFICATION_PASS');

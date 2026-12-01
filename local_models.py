@@ -85,6 +85,23 @@ def embeddings(texts,*,timeout=25,choice="qwen"):
     if any(len(v)!=len(result[0]) for v in result):raise ValueError("invalid_local_embedding_reply")
     return result
 
+def catalog_ready(kind):
+    """Check the already provisioned runtime's advertised ID; never infer just to scan."""
+    if kind not in MODELS:return False
+    _,alias,port,_=MODELS[kind]
+    try:
+        host,token=_transport()
+        secret=token.read_text().strip()
+        if not secret:return False
+        request=Request(f"http://{host}:{port}/v1/models",headers={"Authorization":"Bearer "+secret})
+        with build_opener(ProxyHandler({}),NoRedirect()).open(request,timeout=0.7) as reply:
+            body=reply.read(100_001)
+        rows=json.loads(body).get("data") if len(body)<=100_000 else None
+        return isinstance(rows,list) and any(isinstance(row,dict) and row.get("id")==alias for row in rows)
+    except (OSError,ValueError,AttributeError):
+        return False
+
+
 def available(kind):
     """Exercise the configured local model with a bounded, synthetic request."""
     try:

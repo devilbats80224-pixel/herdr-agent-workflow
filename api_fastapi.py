@@ -631,7 +631,7 @@ def get_local_models(request:Request):
 @app.get("/models/catalog")
 def get_model_catalog():
     if cloud_sessions.request_mode.get():raise HTTPException(403,"local_catalog_only")
-    return JSONResponse({"models":local_catalog.discover(),"builtins":model_status()},
+    return JSONResponse({"models":local_catalog.discover(),"builtins":{kind:local_models.catalog_ready(kind) for kind in local_models.MODELS}},
                         headers={"Cache-Control":"no-store"})
 
 @app.get("/models/status")
