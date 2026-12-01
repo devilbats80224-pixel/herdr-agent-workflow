@@ -1,28 +1,39 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { phases, launchOptions } from "../herdr-mod/workflow.mjs";
+import { phases, selectPhase } from "../herdr-mod/workflow.mjs";
 
-const context={space:"s-demo",folder:"/tmp/demo"};
-test("four click actions bind the same explicit workspace and folder",()=>{
-  assert.deepEqual(phases.map(p=>p.id),["brief","spec","build","review"]);
-  for (const p of phases) {
-    const actual=launchOptions(p.id,context);
-    assert.equal(actual.space,context.space);
-    assert.equal(actual.folder,context.folder);
-    assert.equal(actual.focus,true);
-    assert.ok(actual.task.includes("workflows/agent-workflow-demo/README.md"));
+const config={space:"s-demo",tab:"tab-demo",folder:"/tmp/demo",claudePane:"p1",codexPane:"p2"};
+const spaces=[{id:"s-demo",machine:null,folder:"/tmp/demo",tabs:[{id:"tab-demo"}]}];
+const panes=[
+  {pane:"p0",tab:"elsewhere",terminal:"t0",cwd:"/tmp/demo",program:{key:"claude"}},
+  {pane:"p1",tab:"tab-demo",terminal:"t1",cwd:"/tmp/demo",program:{key:"claude"}},
+  {pane:"p2",tab:"tab-demo",terminal:"t2",cwd:"/tmp/demo",program:{key:"codex"}},
+];
+const call=(id,{binding=config, space=config.space,tab=config.tab,workspaces=spaces,views=panes}={},effects=[]) =>
+  selectPhase(id,binding,space,tab,workspaces,views,text=>effects.push(["clipboard",text]),(...a)=>effects.push(a));
+
+test("repeated clicks on all phases only copy and focus the fixed panes; never create a tab",()=>{
+  const effects=[];
+  for(let round=0;round<2;round++) for (const phase of phases) call(phase.id,{},effects);
+  assert.equal(effects.length,16);
+  assert.deepEqual(effects.filter((_,i)=>i%2),[
+    ["pane.focus",{pane:"p1"}],["pane.focus",{pane:"p2"}],["pane.focus",{pane:"p1"}],["pane.focus",{pane:"p2"}],
+    ["pane.focus",{pane:"p1"}],["pane.focus",{pane:"p2"}],["pane.focus",{pane:"p1"}],["pane.focus",{pane:"p2"}],
+  ]);
+  for(const [command,text] of effects.filter((_,i)=>!(i%2))) {
+    assert.equal(command,"clipboard");
+    assert.ok(text.includes("workflows/agent-workflow-demo/README.md"));
   }
 });
-test("only Claude and Codex argv; both Codex tasks explicitly read only",()=>{
-  for(const p of phases) {
-    const expected=p.role.startsWith("Claude")
-      ?["claude"]:["codex","--sandbox","read-only","--ask-for-approval","never"];
-    assert.deepEqual(launchOptions(p.id,context).argv,expected);
-  }
-});
-test("bad action or absent scope never launches a command",()=>{
-  assert.throws(()=>launchOptions("shell",context),/沒送出/);
-  for(const bad of [{space:"",folder:"/tmp/demo"},{space:"s-demo",folder:"relative"},{space:"s-demo",folder:"/tmp/foo\nbar"}]){
-    assert.throws(()=>launchOptions("brief",bad),/沒送出/);
-  }
+test("fails without touching clipboard or focus for invalid, moved, nonterminal and shell targets",()=>{
+  const effects=[];
+  for(const [id, opts] of [
+    ["shell",{}],["brief",{space:"wrong"}],["brief",{tab:"wrong"}],
+    ["brief",{binding:{...config,claudePane:"p0"}}],["brief",{binding:{...config,claudePane:"p2"}}],
+    ["brief",{workspaces:[{...spaces[0],machine:"ssh"}]}],
+    ["spec",{views:[...panes.slice(0,2),{...panes[2],program:{key:"shell"}}]}],
+    ["spec",{views:[...panes.slice(0,2),{...panes[2],terminal:null}]}],
+    ["spec",{views:[...panes.slice(0,2),{...panes[2],cwd:"/tmp/wrong"}]}],
+  ]) assert.throws(()=>call(id,opts,effects),/沒有複製/);
+  assert.deepEqual(effects,[]);
 });
