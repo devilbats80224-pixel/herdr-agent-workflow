@@ -1,0 +1,17 @@
+{
+  "version": "1.4.0-rc.2",
+  "changes": [
+    "新增離線匯出，現場不用連網也能讀取交接摘要。",
+    "修正匯入時未顯示必填欄位的問題。",
+    "保留上版設定，取消自動部署。"
+  ],
+  "tests": [
+    {"name": "基本匯出", "status": "pass", "evidence": "DEMO-018"},
+    {"name": "升級既有資料", "status": "fail", "evidence": "DEMO-019"},
+    {"name": "手機列印", "status": "pass"},
+    {"name": "重複匯入", "status": "pass", "evidence": "DEMO-020"},
+    {"name": "重複匯入", "status": "fail", "evidence": "DEMO-021"}
+  ],
+  "risks": ["升級驗證尚未通過，先保留上一版。", "重複匯入的兩份結果衝突，不能當作已驗。"],
+  "next_steps": ["取回原始紀錄，比對重複匯入的測試條件。", "補手機列印的測試證據。"]
+}
