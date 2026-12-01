@@ -108,7 +108,18 @@ def evaluate(root,values,calls=None):
     if isinstance(root.op,ast.Mult):return l*r
     return l/r
 
-def compute(table,cols,formula,group,unit,percent):
+SOURCE_ROW_LABELS={"csv_end_line":"原始檔結束行","sheet_row":"工作表列",
+                   "json_record":"JSON 資料筆次","text_line":"原始檔行號"}
+
+def source_positions(result,row,limit=40):
+    positions=row.get("source_rows")
+    label=SOURCE_ROW_LABELS.get(result.get("source_row_kind"))
+    if not positions or not label:return ""
+    ui="、".join(map(str,positions[:limit]))
+    extra=f"（另 {len(positions)-limit} 筆，完整清單見 JSON）" if len(positions)>limit else ""
+    return f"{label}：{ui}{extra}"
+
+def compute(table,cols,formula,group,unit,percent,*,trace=False):
     root,calls=parse_formula(formula,cols)
     if any(k and k not in table["fields"] for k in (group,unit)):
         raise ValueError("分組或單位欄不在來源表。")
@@ -117,29 +128,35 @@ def compute(table,cols,formula,group,unit,percent):
         raise ValueError("來源有多個幣別或單位，請指定欄位分開計算。")
     aliases={node.id for call in calls.values() for node in ast.walk(call.args[0]) if isinstance(node,ast.Name)}
     groups=defaultdict(list)
+    locations=table.get("source_rows")
+    kind=table.get("source_row_kind")
+    has_trace=(trace and kind in SOURCE_ROW_LABELS and isinstance(locations,list)
+               and len(locations)==len(table["rows"]) and all(type(p) is int and p>0 for p in locations))
     bad=miss_unit=0
     with localcontext() as ctx:
         ctx.prec=50
-        for row in table["rows"]:
+        for position,row in enumerate(table["rows"]):
             values={k:number(row[cols[k]]) for k in aliases}
             if any(v is None for v in values.values()):bad+=1;continue
             if unit and not row[unit]:miss_unit+=1;continue
             try:computed={key:evaluate(n.args[0],values) for key,n in calls.items()}
             except DecimalException:bad+=1;continue
-            groups[(row[unit] if unit else "",(row[group] or "未分類") if group else "全部")].append(computed)
+            groups[(row[unit] if unit else "",(row[group] or "未分類") if group else "全部")].append((computed,locations[position] if has_trace else None))
         out=[]
         for (u,g),rows in sorted(groups.items()):
             agg={}
             for k,n in calls.items():
-                vs=[r[k] for r in rows]; f=n.func.id
+                vs=[values[k] for values,_ in rows]; f=n.func.id
                 agg[k]={"SUM":lambda:sum(vs,Decimal(0)),"AVG":lambda:sum(vs,Decimal(0))/len(vs),
                         "COUNT":lambda:Decimal(len(vs)),"MIN":lambda:min(vs),"MAX":lambda:max(vs)}[f]()
             try:value=format(evaluate(root,{},agg),"f"); note=""
             except DecimalException:value=None;note="分母為零或無法定義"
             out.append({"group":g,"unit":u,"ratio":value,"count":len(rows),"note":note,
-                        "aggregates":{ast.unparse(calls[k]):format(v,"f") for k,v in agg.items()}})
+                        "aggregates":{ast.unparse(calls[k]):format(v,"f") for k,v in agg.items()},
+                        **({"source_rows":[n for _,n in rows]} if has_trace else {})})
     return {"formula":formula,"columns":{k:cols[k] for k in cols if k in aliases},
             "group":group,"unit":unit,"percent":percent,"results":out,
+            **({"source_row_kind":kind} if has_trace else {}),
             "excluded":{"invalid_numeric":bad,"missing_unit":miss_unit,"malformed_rows":table["excluded"]}}
 
 

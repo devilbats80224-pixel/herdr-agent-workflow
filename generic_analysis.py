@@ -17,12 +17,16 @@ def read(path):
     if len(fields)>100 or not fields or any(not x for x in fields) or len(set(fields))!=len(fields):
         raise ValueError("invalid_header")
     if len(pairs)>20000:raise ValueError("too_many_rows")
-    rows=[];excluded=0
-    for _,cells in pairs:
+    rows=[]; positions=[]; excluded=0
+    for position,cells in pairs:
         if len(cells)!=len(fields) or not any(c.strip() for c in cells):
             excluded+=1;continue
         rows.append(dict(zip(fields,map(str.strip,cells))))
-    return {"fields":fields,"rows":rows,"excluded":excluded}
+        positions.append(position)
+    kind={".csv":"csv_end_line",".tsv":"csv_end_line",".xlsx":"sheet_row",
+          ".json":"json_record",".jsonl":"text_line",".ndjson":"text_line"}.get(path.suffix.lower())
+    return {"fields":fields,"rows":rows,"excluded":excluded,
+            "source_rows":positions,"source_row_kind":kind}
 
 def uploaded(name,data):
     if not name or len(name)>130 or re.search(r"[/\\\x00-\x1f\x7f]",name) or Path(name).suffix.lower() not in SUFFIXES:

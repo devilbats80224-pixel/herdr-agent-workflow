@@ -15,6 +15,7 @@ import spec_extract
 import exam_cases
 import local_models
 import cloud_sessions
+import calculation_plan
 import figma_theme
 
 DEMO=Path(__file__).resolve().parent/"demo"
@@ -1263,7 +1264,12 @@ def calculation_page(question,filename,table,aliases,proposal,note,pin,result,pl
             v=x["ratio"]
             val="無法計算" if v is None else format(Decimal(v),".2%") if result["percent"] else format(Decimal(v),".8g")
             sums="；".join(f"{a} = {b}" for a,b in x["aggregates"].items())
-            rows.append("<tr>"+''.join(f'<td>{escape(str(cell))}</td>' for cell in (x["group"],x["unit"] or "—",x["count"],val,x["note"] or sums))+"</tr>")
+            location=calculation_plan.source_positions(result,x)
+            evidence=escape(x["note"] or sums)
+            if location:
+                filename=escape(result.get("source") or "表格")
+                evidence+=f'<details class="calculation-source"><summary style="min-height:44px;align-content:center;cursor:pointer">來源位置</summary><p>{filename} · {escape(location)}</p></details>'
+            rows.append("<tr>"+''.join(f'<td>{escape(str(cell))}</td>' for cell in (x["group"],x["unit"] or "—",x["count"],val))+f"<td>{evidence}</td></tr>")
         dl=urlencode({"run":"true","download":"true","q":proposal.get("question",""),"sheet_pin":pin,
                       "formula":result["formula"],"group":result["group"],"unit":result["unit"],"percent":str(result["percent"]).lower()})
         body+=f"""<section class="work-card" style="margin-top:1rem" id="planned-output"><h2>計算結果</h2>

@@ -381,17 +381,19 @@ def agent_calculation(request:Request,q:str=Query(default="",max_length=250),
             if not table or not sheet_pin or sheet_pin!=pin:
                 raise ValueError("來源表格已變更或失效，請再確認一次算式。")
             proposal={"formula":formula,"group":group,"unit":unit,"percent":percent,"question":q}
-            result=calculation_plan.compute(table,aliases,formula,group,unit,percent)
+            result=calculation_plan.compute(table,aliases,formula,group,unit,percent,trace=True)
             result["source"]=name
             if download:
                 if format=="html":
                     from decimal import Decimal
                     groups=[]
                     for row in result["results"][:50]:
+                        location=calculation_plan.source_positions(result,row)
                         value=row["ratio"]
                         shown="無法計算" if value is None else f"{Decimal(value):.2%}" if percent else value
                         groups.append(f'{row["group"]} {row["unit"]}：{shown}（{row["count"]} 筆） · '+
-                                      "；".join(f"{name} = {val}" for name,val in row["aggregates"].items()))
+                                      "；".join(f"{name} = {val}" for name,val in row["aggregates"].items())+
+                                      (f" · {location}" if location else ""))
                     view={"tool":"表格計算","status":"ok",
                           "answer":f'{len(result["results"])} 組；保留前 50 組供檢視，完整結果可下載 JSON。',
                           "evidence":[result["source"],calculation_plan.human_formula(formula,aliases),

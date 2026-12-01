@@ -6,6 +6,80 @@ Run `python -m pip install -r requirements-optional.txt`, then `python -B -m uvi
 
 To verify a change, run the unit tests and `node scripts/verify-browser.mjs` with Python 3.12, Node 22+, and Chrome or Chromium. The browser uses a separate profile; output is in `verification-evidence/`. The same commands run on pull requests.
 
+## 面試官三分鐘快速啟動
+
+底稿是原文件 Demo 的本地 FastAPI 工作台（原始提交 [`fa21b614`](https://github.com/devilbats80224-pixel/document-query-demo/commit/fa21b614e3e7a8e27071e3e9883525ff07876ef3)；本分支第一個提交為該樹的原樣匯入）。首次安裝依賴可能需網路；依賴就緒後，以下核心流程在本機執行，不需要金鑰、模型或網路，也不會觸碰原部署。
+
+1. 需要 Python 3.12。先用 `python3.12 -m venv .venv` 建立隔離環境，再執行 `.venv/bin/python -m pip install -r requirements-optional.txt`。
+2. `.venv/bin/python -B -m uvicorn api_fastapi:app --host 127.0.0.1 --port 8775`。
+3. 開 <http://127.0.0.1:8775/knowledge>，確認 <http://127.0.0.1:8775/health> 的 `mode` 是 `local_offline`。
+4. 依下列各節用合成資料操作；上傳庫存在記憶體，重啟即清空。
+
+可信度順序：先看實際程式與 CI 紀錄，再看本 README。下方「預期值」取自 `demo/` 檔案與 `tests/` 的斷言，並以手算核對；每次換 commit 都要重跑，不可沿用舊結果。
+
+## 合成多檔上傳
+
+只用合成資料，不要上傳任何真實文件。
+
+- **文件**：在 `/knowledge` 一次選 `demo/docs/` 內多個檔案上傳（`DEVICE-DEMO.md`、`HANDOFF-DAY.md`、`HANDOFF-NIGHT.md`、`PDF-200.pdf`、`WORD-210.docx`）。支援 txt／md／pdf／docx／html 等；單檔上限 5 MB，副檔名不符、檔案損毀或路徑字元（如 `../`）會被拒絕（422），超限為 413。
+- **表格**：在 `/analysis` 上傳 `demo/*.csv`，也可試 `production.tsv`、`.xlsx`、`.jsonl`（三者與 `production.csv` 的加權不良率一致）。
+- **多檔堆疊**：自備兩個小檔 `jan.csv`（`site,total` ／ `A,9`）與 `feb.csv`（`total,site` ／ `14,A`），欄序不同但欄名相同可堆疊；加總 `total` 應為 **23**，匯出 JSON 的 `sources` 列出兩檔。同名再傳回 409；欄名不一致者會顯示「欄名不一致，未合併」，不下載。
+- 刪除單一檔案不會清掉另一類（文件／表格）的上傳；可用清除鈕還原。
+
+## 查詢可核對證據
+
+在 `/knowledge`（來源選「示範資料」，或先上傳後選「已上傳」）逐一輸入。每個答案都應附原檔名與可展開的原文摘錄；PDF 有頁碼，Word／Markdown 不會捏造頁碼。
+
+| 查詢 | 預期 |
+| --- | --- |
+| `DEMO-100 老化要做幾小時` | 連續 **4 小時**，出處 `DEVICE-DEMO.md` |
+| `DEMO-100 E-402 告警條件` | 單顆電芯壓差超過 **30 mV** |
+| `DEMO-100 E-402 告警後怎麼處理` | 停止出貨、掛待判標籤、通知班長 |
+| `DEMO-100 交接時限` | **兩份來源互相衝突**：白班 15 分鐘 vs 晚班 30 分鐘，兩者並列，不擅自擇一 |
+| `DEMO-100 保固幾年` | 文件沒寫，明示無可引用資料 |
+| `SOP-999` | 設備不存在，無引用 |
+| `PDF-200 ALARM-931` | `PDF-200.pdf` **第 2 頁** |
+| `WORD-210 EVT-221` | `WORD-210.docx`，內容含「先關閉供電」，無頁碼 |
+| `NOT-IN-SOURCE-8874` | 「查無可引用資料」，引用數為 0 |
+
+檢索模式可切換 BM25、本機字元向量、混合；三者都不需金鑰。向量模式下 `SOP-999` 同樣查無結果。
+
+## 表格計算
+
+公式由使用者在頁面選擇或確認，不會因猜測而直接出結果；欄位不唯一時會要求確認（例如「收入欄不唯一」）。
+
+**內建範例**（`/analysis?sample=…`，預期值由 CSV 手算）：
+
+- `finance`：TWD 商品收入 **1550**、TWD 運費 −150、USD 商品收入 200、USD 運費 −20。幣別不同不會直接相加。
+- `operations`：客服平均 **32**（28、36）；維修平均 **48.5**（45、52）；`T-05` 的「待補」排除並計為 1 筆非數值。
+- 製造（首頁，產線 `L1`）：加權不良率 **3.40%** =（12+90）÷（1000+2000）。不是各列比率的簡單平均。
+
+**上傳小表驗證比率**：`category,actual,target` / `A,3,10` / `A,7,30` / `B,2,0` / `C,bad,20`，選 ratio（分子 actual、分母 target、依 category 分組）：A = 10÷40 = **25.00%**；B 分母為 0 顯示無法計算；C 的 `bad` 排除（非數值 1 筆）。
+
+**毛利率**（`/agent/calc`）：`產品,收入,成本,幣別` / `A,100,60,TWD` / `A,300,180,TWD` / `A,10,2,USD` / `B,0,10,TWD` / `A,900,,TWD`，問「各產品毛利率是多少」，採 `(SUM(A)-SUM(B))/SUM(A)`、依產品、幣別分開：A·TWD **40.00%**、A·USD **80.00%**、B·TWD 無法計算；成本空白那列排除。上傳新檔後舊的 `sheet_pin` 失效（422），算式含 `__class__` 等也被拒（422）。
+
+**計算來源位置**：在「Agent 工具」確認單一上傳表格的算式後，展開每組的「來源位置」。上述毛利率範例，A·TWD 列出 CSV 原始第 **2、3** 行，A·USD 是第 **4** 行，缺成本的第 6 行不會被列入。CSV／TSV 顯示每筆資料的結束行（跨行欄位也保留原位），Excel 用工作表列，JSON 用物件筆次，JSONL 用原始行號。JSON 匯出保留所有納入的來源位置。這不代表每個表格工具都有逐列追溯。
+
+**加權平均**：`成績,權重` / `90,2` / `60,1`，問「成績依權重加權平均」，系統只提出 `SUM(A*B)/SUM(B)` 待確認（不直接給普通平均）；確認後手算為 (180+60)÷3 = **80**（此值為手算，不在自動測試斷言中）。
+
+## 手機驗收
+
+瀏覽器腳本會以行動模擬測 **320／390／430 px** 九個頁面：無橫向溢出、主導覽觸控目標至少 44 px，並在 320 px 完成多檔上傳、單檔移除與確認清空。手動驗收：用開發者工具或實機開 `/knowledge`，點「上傳管理」→ 選多個 `demo/docs/` 檔 → 查 `PDF-200 ALARM-931` 並展開來源；再開 `/agent?source=demo&model=bm25&q=加總 金額`，在 390 px 下答案區要可讀並含 `1550` 與 `TWD`。這是 Chromium 模擬證據，不代表所有手機或 Safari 實機都已測。
+
+## 原始碼與測試來源
+
+- 原始：原文件 Demo 提交 `fa21b614`（連結見上）。重用其文件處理、檢索與引用、版面和瀏覽器流程。
+- 實作：`api_fastapi.py`（路由）、`retrieval.py`／`studio.py`（檢索）、`extract.py`／`document_io.py`（讀檔）、`calculation_plan.py`／`generic_analysis.py`（算式與表格）、`exam_cases.py`（合成題）、`demo/`（合成資料）。
+- 測試：`tests/`（`test_exam_scenarios.py`、`test_multi_uploads.py`、`test_table_metrics.py`、`test_calculation_plan.py` 等）以 `python3 -B -m unittest discover -s tests -v` 執行；真實瀏覽器驗證 `node scripts/verify-browser.mjs`，流程見 `.agents/skills/verify-document-workbench/SKILL.md`。CI 以 GitHub Actions 的確切 head 為準。
+
+## 免金鑰功能與選用模型
+
+| 不需金鑰、可離線 | 選用（需另行設定） |
+| --- | --- |
+| 上傳、BM25／本機向量／混合檢索、頁碼與摘錄引用、無依據時拒答、表格統計與比率、公式確認 | 本機 Qwen 模型（Mac 本機服務）；代管 OpenAI／Gemini（`LITEON_*` 環境變數） |
+
+沒有模型時頁面會明示無法生成，檢索結果不會被標成模型回答。詳見下方「模型切換與手機版」。金鑰不得提交、不得貼進網頁。
+
 ## Mac Docker (Apple Silicon)
 
 GitHub CI tests the ARM64 image without any network. A green build on `main`

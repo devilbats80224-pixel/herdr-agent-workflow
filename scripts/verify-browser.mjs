@@ -199,6 +199,22 @@ try {
       actual:'本次實際使用：尚未生成',retrieval:true});
     writes.offlineModel='Agent disables unavailable chat and separately presents non-generated retrieval';
   }
+  const calculationFile = 'browser-origin-trace.csv';
+  await cmd('Emulation.setDeviceMetricsOverride',{width:320,height:850,deviceScaleFactor:1,mobile:true});
+  const uploadCode = "fetch('/analysis/file',{method:'POST',headers:{'X-Demo-Local':'1','X-Demo-Filename':"+JSON.stringify(calculationFile)+",'Content-Type':'application/octet-stream'},body:'group,revenue,cost,currency\\nM,100,60,TWD\\nwrong\\nM,300,180,TWD\\nM,10,2,USD\\n'}).then(r=>r.status)";
+  assert.equal(await run(uploadCode),200,'synthetic calculation table must upload');
+  await cmd('Page.navigate',{url:base+'/agent/calc?q='+encodeURIComponent('依group毛利率')});
+  await until(()=>run("document.readyState==='complete' && !!document.querySelector('form[action*=\"planned-output\"] button')"),'formula confirmation page');
+  await tap('form[action*="planned-output"] button');
+  await until(()=>run("document.readyState==='complete' && !!document.querySelector('#planned-output .calculation-source')"),'real formula result with evidence');
+  await tap('#planned-output .calculation-source > summary');
+  const calculation=await run("document.querySelector('#planned-output').innerText");
+  assert.match(calculation,/40\.00%/);
+  assert.match(calculation,/80\.00%/);
+  assert.match(calculation,/原始檔結束行：2、4/);
+  assert.match(calculation,/browser-origin-trace\.csv/);
+  writes.calculationSource={mode:'touch at 320px',source:calculationFile,twd_rows:[2,4],twd:'40.00%',usd:'80.00%'};
+  await screenshot('mobile-calculation-real-source');
   writeFileSync(join(evidence,'report.json'),JSON.stringify({status:'pass',...writes},null,2)+'\n');
   console.log('DOCUMENT_BROWSER_VERIFICATION_PASS');
 } catch(e) {
