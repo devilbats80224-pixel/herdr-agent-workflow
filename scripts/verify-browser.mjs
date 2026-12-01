@@ -103,6 +103,15 @@ try {
   assert(found.count>0);
   await run("document.querySelector('#document-sources .source-ref').open=true");
   assert.match(await run("document.querySelector('#document-sources').innerText"),/第 2 頁/);
+  // DOM text can be correct while the actual browser draws tofu boxes.
+  await cmd('DOM.enable');
+  await cmd('CSS.enable');
+  const {root:{nodeId:documentNode}}=await cmd('DOM.getDocument');
+  const {nodeId:headingNode}=await cmd('DOM.querySelector',{nodeId:documentNode,selector:'main h1'});
+  const {fonts}=await cmd('CSS.getPlatformFontsForNode',{nodeId:headingNode});
+  assert(fonts.some(f=>f.glyphCount>0 && /Noto Sans CJK TC|Noto Sans TC|PingFang TC|Heiti TC/i.test(f.familyName+' '+f.postScriptName)),
+    'Chinese rendering: expected a Traditional Chinese font rendering the heading, actual '+fonts.map(f=>f.familyName).join(', '));
+  writes.chineseFonts=fonts.map(f=>({family:f.familyName,glyphs:f.glyphCount}));
   await screenshot('answer-with-source');
   writes.answer={status:found.answer,source:'PDF-200.pdf',page:2};
   const none=await query('NOT-IN-SOURCE-8874');
@@ -213,6 +222,21 @@ try {
   assert.match(calculation,/80\.00%/);
   assert.match(calculation,/原始檔結束行：2、4/);
   assert.match(calculation,/browser-origin-trace\.csv/);
+  const phoneLayout=await run(`(() => {
+    const section=document.querySelector('#planned-output');
+    const row=section.querySelector('tbody tr');
+    const token=(c)=>{const range=document.createRange();range.selectNodeContents(c.querySelector('.calculation-value') ?? c);return range.getClientRects().length};
+    const source=row.querySelector('details');
+    return {groups:[...section.querySelectorAll('tbody tr')].map(r=>r.cells[1].querySelector('.calculation-value').textContent),
+      unitLines:token(row.cells[1]),numberLines:token(row.cells[3]),
+      sourceWidth:Math.round(source.getBoundingClientRect().width),overflow:section.scrollWidth-section.clientWidth};
+  })()`);
+  assert.deepEqual([...phoneLayout.groups].sort(),['TWD','USD']);
+  assert.equal(phoneLayout.unitLines,1,'320px: currency must not split into individual letters');
+  assert.equal(phoneLayout.numberLines,1,'320px: percentage must stay on one line');
+  assert(phoneLayout.sourceWidth>=180,'320px: source must be readable without a narrow table cell; actual '+phoneLayout.sourceWidth+'px');
+  assert(phoneLayout.overflow<=1,'320px: result section must not overflow');
+  writes.calculationLayout=phoneLayout;
   writes.calculationSource={mode:'touch at 320px',source:calculationFile,twd_rows:[2,4],twd:'40.00%',usd:'80.00%'};
   await screenshot('mobile-calculation-real-source');
   writeFileSync(join(evidence,'report.json'),JSON.stringify({status:'pass',...writes},null,2)+'\n');

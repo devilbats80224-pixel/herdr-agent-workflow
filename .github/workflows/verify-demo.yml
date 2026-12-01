@@ -44,6 +44,16 @@ jobs:
       - id: unit
         name: Verify application and regression tests
         run: python -B -m unittest discover -s tests -v
+      - id: fonts
+        name: Install Traditional Chinese browser fonts
+        run: |
+          font="$HOME/.local/share/fonts/NotoSansCJKtc-Regular.otf"
+          mkdir -p "$(dirname "$font")"
+          curl --fail --location --silent --show-error --retry 1 --connect-timeout 10 --max-time 35 \
+            https://raw.githubusercontent.com/notofonts/noto-cjk/523d033d6cb47f4a80c58a35753646f5c3608a78/Sans/OTF/TraditionalChinese/NotoSansCJKtc-Regular.otf \
+            --output "$font"
+          printf '%s  %s\n' dce08bd4fd91aa8aa76ed8fea4b694c2dfb8550f67871e326843212ddbeb88b4 "$font" | sha256sum -c -
+          fc-cache -f "$(dirname "$font")"
       - id: local_web
         name: Verify local document workbench in Chromium
         run: node scripts/verify-browser.mjs
