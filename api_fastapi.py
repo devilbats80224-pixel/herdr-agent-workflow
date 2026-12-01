@@ -20,7 +20,7 @@ import local_models
 import local_catalog
 import model_settings
 from zipfile import BadZipFile
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field
 from main import clean,report
 app=FastAPI(title="Offline Practice API")
@@ -163,6 +163,35 @@ def show_knowledge(request: Request,q: str|None=Query(default=None,min_length=1,
     engine="character" if cloud_sessions.request_mode.get() else model_settings.local_load()["embedding"]
     embedding_ready=engine=="character" or mode=="bm25" or local_models.ready_choice("embedding",engine)
     return HTMLResponse(studio.knowledge(q,mode,source=source,docs=docs,chunks=chunks,embedding_engine=engine,embedding_ready=embedding_ready),headers={"Cache-Control":"no-store","Referrer-Policy":"no-referrer"})
+
+# Isolated experimental UI; the legacy endpoints and the index stay unchanged.
+typed_workbench_dir = Path(__file__).resolve().parent / "typed-workbench"
+
+
+@app.get("/typed-workbench", response_class=HTMLResponse)
+def typed_workbench():
+    if not (typed_workbench_dir / "dist/app.js").is_file():
+        raise HTTPException(503, "typed_workbench_not_built")
+    return FileResponse(typed_workbench_dir / "index.html", media_type="text/html",
+                        headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+
+
+@app.get("/typed-workbench/app.js", include_in_schema=False)
+def typed_workbench_script():
+    script = typed_workbench_dir / "dist/app.js"
+    if not script.is_file():
+        raise HTTPException(503, "typed_workbench_not_built")
+    return FileResponse(script, media_type="text/javascript", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/typed-workbench/search")
+def typed_workbench_search(request: Request, q: str = Query(min_length=1, max_length=250)):
+    if not q.strip():
+        raise HTTPException(422, "question_required")
+    _, chunks = local_library.snapshot(request.cookies.get(local_library.COOKIE))
+    return JSONResponse({"hits": studio.local_hybrid(q, chunks, "bm25")},
+                        headers={"Cache-Control": "no-store"})
+
 
 @app.post("/knowledge/files")
 async def upload_knowledge(request:Request):

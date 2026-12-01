@@ -146,3 +146,5 @@ Vercel 專案用同一個 GitHub 儲存庫，Root Directory 保持根目錄，�
 - 重新部署該 Production 版本後，以 HTTPS 開 `/owner/`，使用固定帳號 `owner` 和自己設定的擁有者密碼登入。**不要把模型金鑰輸入網頁或貼到對話、GitHub、CI 紀錄。**金鑰只由伺服器傳給各自的模型供應商；不要分享擁有者密碼，也不要在共享裝置保存瀏覽器登入資料。
 - 擁有者登入後才會讀取可選模型，選定後送出一則測試問題才會生成；頁面會顯示實際回傳的模型。生成會使用所選供應商帳戶額度，建議由擁有者設定適當配額／預算警示。
 - 部署後驗收：`GET /health` 顯示 `mode: vercel_cloud`；`/knowledge?q=DEMO-100+E-402` 有可引用片段；用合成檔執行上傳、重新整理、查詢與清除，確認獨立瀏覽器看不到檔案；訪客送 `POST /models/chat` 必須是 401，不能消耗 API 額度。
+
+See [experimental TypeScript document workbench ADR](docs/typescript-workbench-adr.md) for the isolated prototype and comparison scope.

@@ -1,0 +1,78 @@
+name: Verify TypeScript workbench experiment
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  typed:
+    name: Strict TypeScript and Playwright document parity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - id: checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - id: python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - id: node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - id: install
+        run: |
+          python -m pip install -r requirements-optional.txt
+          npm ci --prefix typed-workbench
+      - id: types
+        run: npm run typecheck --prefix typed-workbench
+      - id: compile
+        run: npm run build --prefix typed-workbench
+      - id: chromium
+        working-directory: typed-workbench
+        run: ./node_modules/.bin/playwright install --with-deps chromium
+      - id: fonts
+        run: |
+          font="$HOME/.local/share/fonts/NotoSansCJKtc-Regular.otf"
+          mkdir -p "$(dirname "$font")"
+          curl --fail --location --silent --show-error --retry 1 --connect-timeout 10 --max-time 35 \
+            https://raw.githubusercontent.com/notofonts/noto-cjk/523d033d6cb47f4a80c58a35753646f5c3608a78/Sans/OTF/TraditionalChinese/NotoSansCJKtc-Regular.otf \
+            --output "$font"
+          printf '%s  %s\n' dce08bd4fd91aa8aa76ed8fea4b694c2dfb8550f67871e326843212ddbeb88b4 "$font" | sha256sum -c -
+          fc-cache -f "$(dirname "$font")"
+      - id: browser
+        run: npm test --prefix typed-workbench
+      - name: Upload synthetic browser evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: typed-browser-evidence
+          path: typed-workbench/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Explain failing stage
+        if: failure()
+        env:
+          STEP_OUTCOMES: ${{ toJSON(steps) }}
+        run: |
+          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json, os
+          steps=json.loads(os.environ["STEP_OUTCOMES"])
+          stage=next((key for key,value in steps.items() if value["outcome"]=="failure"),"unknown")
+          done=[key for key,value in steps.items() if value["outcome"]=="success"]
+          print(f"### TypeScript prototype verification failed\n- Step: {stage}\n- Last successful earlier step: {(done[:list(steps).index(stage)] or ['none'])[-1] if stage in steps else 'unknown'}")
+          print("- Expected: dependencies resolve, strict compile succeeds, browser cases pass.")
+          print(f"- Actual: {stage} did not pass. First confirmed failure is that stage; inspect its log for underlying error.")
+          if stage=="browser":
+              try:
+                  report=json.load(open("typed-workbench/test-results/report.json"))
+                  for suite in report["suites"]:
+                      for spec in suite.get("specs",[]):
+                          if not spec["ok"]:
+                              print(f"- Case: {spec['title']}. Expected: assertions pass. Actual: browser case failed; see assertion and first mismatch in browser job log.")
+              except (FileNotFoundError, KeyError, json.JSONDecodeError):
+                  print("- No browser report available; check earliest browser startup log.")
+          PY
