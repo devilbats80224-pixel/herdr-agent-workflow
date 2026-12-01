@@ -1,8 +1,8 @@
 export const phases = [
   {
     id:"brief", step:"01", title:"釐清需求", role:"Claude · grill-me",
-    detail:"一次一題，把目的、非目標、驗收與限制寫到簡報。",
-    agent:"claude", task:"在本專案找 grill-me，依它的訪談方式一次問使用者一題。先看 workflows/agent-workflow-demo/README.md。只讀需求與簡報範本；本階段請勿修改檔案或實作。問題確認後提供可讓人審閱的簡報草稿。"
+    detail:"把互不依賴的問題分批問，附建議答案；依賴上一輪的留到下一輪。",
+    agent:"claude", task:"在本專案找 grill-me，依它的訪談方式分輪。每輪把能同時決定且互不依賴的問題編號列在同一份訊息，附簡短的建議答案。題目、規格或文件能回答的不用再問；要等本輪答案才能判斷的留到下一輪。先由總控在原聊天一次轉達該輪，再等待使用者回覆。先看 workflows/agent-workflow-demo/README.md。只讀需求與簡報範本；本階段請勿修改檔案或實作。問題確認後提供可讓人審閱的簡報草稿。"
   },
   {
     id:"spec", step:"02", title:"規格與決策", role:"Codex · OpenSpec · ADR",

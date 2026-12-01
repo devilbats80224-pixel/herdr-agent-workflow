@@ -37,3 +37,13 @@ test("fails without touching clipboard or focus for invalid, moved, nonterminal 
   ]) assert.throws(()=>call(id,opts,effects),/沒有複製/);
   assert.deepEqual(effects,[]);
 });
+
+
+test("grill-me batches independent questions without guessing dependencies",()=>{
+  const brief=phases.find(p=>p.id==="brief");
+  assert.ok(brief);
+  assert.match(brief.task,/互不依賴/);
+  assert.match(brief.task,/編號.*建議答案/);
+  assert.match(brief.task,/等待使用者回覆/);
+  assert.doesNotMatch(brief.task,/一次問使用者一題/);
+});
