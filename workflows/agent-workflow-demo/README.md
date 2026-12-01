@@ -29,3 +29,8 @@ python3 -m unittest discover -s tests -p test_release_summary.py -v
 ```
 
 查看 [設計決策](ADR-001.md) 了解為什麼共用同一份判定、但分別輸出 HTML 和 Markdown。範例刻意包含四種狀態，可用來演示差異。
+
+## 互動工作台（v2）
+直接在瀏覽器開 [workbench.html](workbench.html)，不需要伺服器，也不會送出檔案或自動儲存。載入 JSON 或 UTF-8 CSV，自行編輯、增刪測項、重算，並把當下的草稿下載為 Markdown 或獨立 HTML。CSV 欄位是 `name,status,evidence`，可提供 `version`。檔案上限 2 MB／500 筆；資料混入不同版本或格式錯誤時保留草稿。匯出前須填有效版本。通過率以有證據且不相互矛盾的通過與失敗為分母；分母為零顯示「—」。
+
+驗收不是打開樣本：`node tests/verify-workbench-browser.mjs` 用真 Chrome 在 390px 上傳兩份未知範例、修改並重算、觸控新增與刪除、下載兩份並讀回。再驗 320／390／430／1365px 無橫向溢出。相同檢查納入既有 Actions 的 tests/workflow.test.mjs。

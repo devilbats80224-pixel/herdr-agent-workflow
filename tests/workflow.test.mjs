@@ -70,3 +70,16 @@ test("offline release HTML renders without overflow in real Chrome on mobile and
   assert.equal(report.receipt.length,8);
   assert.equal(report.external_requests,0);
 });
+
+test("interactive workbench imports unseen files, recalculates, preserves drafts and exports real changes", () => {
+  const result=spawnSync(process.execPath,[fileURLToPath(new URL("verify-workbench-browser.mjs",import.meta.url))],{
+    encoding:"utf8",timeout:90000
+  });
+  assert.ifError(result.error);
+  assert.equal(result.status,0,result.stderr||result.stdout);
+  const report=JSON.parse(result.stdout);
+  assert.equal(report.states.length,8);
+  assert.deepEqual(report.widths,[320,390,430,1365]);
+  assert.equal(report.exports,2);
+  assert.equal(report.external_requests,0);
+});
