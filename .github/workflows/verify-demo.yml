@@ -1,0 +1,110 @@
+name: Verify document demo
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  verify:
+    name: Demo unit and real-browser verification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - id: checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - id: python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - id: node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - id: dependencies
+        run: python -m pip install -r requirements-optional.txt
+      - id: toolchain
+        name: Install pinned lint and type-check tools
+        run: |
+          python3 -m pip install ruff==0.17.6
+          npm install --global pyright@1.1.414
+      - id: lint
+        name: Lint repository source
+        run: ruff check .
+      - id: types
+        name: Check Python types
+        run: pyright --project pyrightconfig.json
+      - id: browser_syntax
+        name: Check browser test JavaScript syntax
+        run: node --check scripts/verify-browser.mjs
+      - id: deploy_syntax
+        run: bash -n scripts/deploy-mac-docker.sh
+      - id: unit
+        name: Verify application and regression tests
+        run: python -B -m unittest discover -s tests -v
+      - id: local_web
+        name: Verify local document workbench in Chromium
+        run: node scripts/verify-browser.mjs
+      - id: cloud_web
+        name: Verify original workbench on the cloud entrypoint
+        run: VERIFY_CLOUD_FIXTURE=1 VERIFY_EVIDENCE=verification-evidence/cloud node scripts/verify-browser.mjs
+      - id: artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: document-browser-evidence
+          path: verification-evidence/
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Explain the failed check
+        if: failure()
+        env:
+          STEP_OUTCOMES: ${{ toJSON(steps) }}
+        run: |
+          node scripts/ci-failure-summary.mjs verify
+  docker:
+    name: ARM64 Docker verification
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 12
+    steps:
+      - id: checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - id: docker_smoke
+        name: Build and verify the demo container offline
+        run: |
+          docker build --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "document-query-demo:$GITHUB_SHA" .
+          docker run -d --name demo-test --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,size=64m "document-query-demo:$GITHUB_SHA"
+          trap 'docker logs demo-test; docker rm -f demo-test' EXIT
+          for n in $(seq 1 30); do
+            if docker exec demo-test python -c "from urllib.request import urlopen; urlopen('http://127.0.0.1:8775/health', timeout=1)"; then break; fi
+            sleep 1
+          done
+          docker exec -i demo-test python -B - < scripts/smoke-docker.py
+      - id: package
+        name: Package the same tested ARM64 main image
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          mkdir -p dist
+          docker save "document-query-demo:$GITHUB_SHA" | gzip -1 > dist/document-query-demo-arm64.tar.gz
+          docker image inspect --format '{{.Id}}' "document-query-demo:$GITHUB_SHA" > dist/IMAGE_ID
+          printf '%s\n' "$GITHUB_SHA" > dist/COMMIT
+          (cd dist && sha256sum document-query-demo-arm64.tar.gz IMAGE_ID COMMIT > SHA256SUMS)
+      - id: artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: document-query-demo-arm64-${{ github.sha }}
+          path: dist/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+      - name: Explain the failed check
+        if: failure()
+        env:
+          STEP_OUTCOMES: ${{ toJSON(steps) }}
+        run: |
+          node scripts/ci-failure-summary.mjs docker
