@@ -70,6 +70,11 @@ upload.addEventListener('submit', async event => {
   }
 });
 
+query.addEventListener('input', () => {
+  citations.replaceChildren();
+  searchStatus.textContent = '';
+});
+
 search.addEventListener('submit', async event => {
   event.preventDefault();
   if (searchSubmit.disabled || uploadSubmit.disabled) return;
@@ -81,6 +86,7 @@ search.addEventListener('submit', async event => {
   }
   searchSubmit.disabled = true;
   uploadSubmit.disabled = true;
+  query.disabled = true;
   searchStatus.textContent = '查詢中…';
   try {
     const response = await fetch('/typed-workbench/search?' + new URLSearchParams({q: value}), {cache: 'no-store'});
@@ -102,6 +108,7 @@ search.addEventListener('submit', async event => {
   } catch {
     searchStatus.textContent = '查詢失敗，沒有可確認的引用。請重試。';
   } finally {
+    query.disabled = false;
     searchSubmit.disabled = false;
     uploadSubmit.disabled = false;
   }

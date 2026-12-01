@@ -24,6 +24,15 @@ async function uploadAndFind(page) {
 test('same uploaded PDF, citation and no-result behavior as existing page',async ({page},info)=>{
   await open(page);
   await uploadAndFind(page);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('DOM.enable');
+  await cdp.send('CSS.enable');
+  const {root} = await cdp.send('DOM.getDocument');
+  const {nodeId} = await cdp.send('DOM.querySelector',{nodeId:root.nodeId,selector:'main h1'});
+  const {fonts} = await cdp.send('CSS.getPlatformFontsForNode',{nodeId});
+  expect(fonts.some(font=>font.glyphCount>0&&/Noto Sans CJK TC|Noto Sans TC|PingFang TC|Heiti TC/i.test(font.familyName+' '+font.postScriptName))).toBe(true);
+  await info.attach('rendered-cjk-fonts',{body:JSON.stringify(fonts),contentType:'application/json'});
+  await cdp.detach();
   await page.screenshot({path:info.outputPath('typed-pdf-page-2.png'),fullPage:true});
   await page.getByRole('link',{name:'返回原版文件查詢'}).click();
   await page.locator('#query').fill('PDF-200 ALARM-931');
@@ -94,4 +103,31 @@ test('citation text with angle brackets is rendered literally', async ({page})=>
   await submit(page).click();
   await expect(citation(page).first()).toContainText(text);
   await expect(citation(page).locator('em')).toHaveCount(0);
+});
+
+test('slow search does not let an edited query acquire old citations', async ({page})=>{
+  await open(page);
+  await uploadAndFind(page);
+  const url='**/typed-workbench/search?*';
+  let signalRequest;
+  const requestStarted=new Promise(resolve=>{signalRequest=resolve});
+  let release;
+  const waitForRelease=new Promise(resolve=>{release=resolve});
+  await page.route(url,async route=>{
+    signalRequest();
+    await waitForRelease;
+    await route.continue();
+  });
+  await submit(page).click();
+  await requestStarted;
+  try {
+    await expect(input(page)).toBeDisabled({timeout:1000});
+    await expect(citation(page)).toHaveCount(0);
+  } finally {
+    release();
+    await page.unrouteAll({behavior:'wait'});
+  }
+  await expect(citation(page).first()).toContainText('第 2 頁');
+  await input(page).fill('NOT-IN-SOURCE-8874');
+  await expect(citation(page)).toHaveCount(0);
 });

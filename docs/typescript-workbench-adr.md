@@ -14,7 +14,8 @@ adapter calling exactly the legacy BM25 implementation. A citation carries the
 actual file, optional page, line span, and original excerpt. TypeScript checks
 our code at build time; runtime schema validation rejects malformed results
 before any citation appears, and browser DOM writes treat excerpts as text.
-Fresh search clears previous results before loading or showing an error.
+Fresh search clears previous results before loading or showing an error. While a search is in flight the query is locked; editing the query afterward clears prior citations immediately. Chromium also verifies rendered Traditional Chinese glyphs.
+
 
 Alternatives: a React/Vite rewrite could simplify a larger interactive app but
 would expand dependencies and scope for a single flow. Rewriting FastAPI would
