@@ -280,7 +280,22 @@ try {
     await run("document.querySelector('#api-chat_url').value='https://example.invalid/not-a-provider';document.querySelector('#api-chat_model').value='fixture'");
     await tap('#api-prefs button');
     await until(()=>run("document.querySelector('#config-status').textContent.includes('聊天網址請用 HTTPS')"),'unsupported settings are rejected');
-    writes.additionalFormFlows=['manufacturing line + source → 3.40%', 'PDF fields submit → extract form response', 'unapproved model endpoint → invalid settings feedback'];
+    await cmd('Page.navigate',{url:base+'/workspace'});
+    await until(()=>run("document.readyState==='complete' && !!document.querySelector('#workspace-upload-file')"),'workspace upload controls');
+    const workspaceFile=(await cmd('Runtime.evaluate',{expression:"document.querySelector('#workspace-upload-file')"})).result.objectId;
+    await cmd('DOM.setFileInputFiles',{objectId:workspaceFile,files:[join(root,'demo/docs/DEVICE-DEMO.md'),join(root,'demo/finance.csv')]});
+    await until(()=>run("document.querySelector('#workspace-upload-list')?.innerText.includes('DEVICE-DEMO.md') && document.querySelector('#workspace-upload-list')?.innerText.includes('finance.csv')"),'workspace indexes both uploaded file kinds');
+    await cmd('Page.navigate',{url:base+'/analysis?sample=finance'});
+    await until(()=>run("document.readyState==='complete' && !!document.querySelector('.formula-form select[name=value]')"),'analysis formula controls');
+    await run(`const f=document.querySelector('.formula-form');
+      f.querySelector('[name=metric][value=sum]').checked=true; f.elements.value.value='金額'; f.elements.group.value='類別'; f.elements.unit.value='幣別';`);
+    await tap('.formula-form button');
+    await until(()=>run("new URL(location.href).searchParams.get('metric')==='sum' && document.querySelector('#universal-result').innerText.includes('1550')"),'analysis selects value and unit, computes expected result');
+    await cmd('Page.navigate',{url:base+'/guide'});
+    await until(()=>run("document.readyState==='complete' && !!document.querySelector('#documents a')"),'guide links');
+    await run("document.querySelector('#documents a').click()");
+    await until(()=>run("location.pathname==='/knowledge' && document.querySelector('#document-sources')?.innerText.includes('PDF-200.pdf')"),'guide opens a real working example');
+    writes.additionalFormFlows=['manufacturing line + source → 3.40%', 'PDF fields submit → extract form response', 'unapproved model endpoint → invalid settings feedback', 'overview multi-file upload → DOC and CSV read back', 'analysis value, group and currency → 1550', 'guide example link → PDF citation'];
   }
   writeFileSync(join(evidence,'report.json'),JSON.stringify({status:'pass',...writes},null,2)+'\n');
   console.log('DOCUMENT_BROWSER_VERIFICATION_PASS');
