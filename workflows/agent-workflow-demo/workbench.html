@@ -47,7 +47,7 @@ function count(rows){
       if(!lookup.has(r.name))lookup.set(r.name,new Set());
       lookup.get(r.name).add(state);
     }
-    return {i:i+1,name:normalized(r.name),evidence:normalized(r.evidence),status:state,original:state,key:r.name};
+    return {i:i+1,name:normalized(r.name),evidence:normalized(r.evidence)?text(r.evidence):'',status:state,original:state,key:r.name};
   });
   for(const r of decisions){
     if(r.status!=='unverified'&&lookup.get(r.key).size===2)r.status='clarify';

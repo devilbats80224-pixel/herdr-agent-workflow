@@ -132,12 +132,12 @@ try {
   assert.equal(await js(jsel('[data-field=evidence]')+'.value'),'X,27');
   await upload(multi);
   assert.equal(await js(jsel('[data-field=evidence]')+'.value'),'QA-ONE\nQA-TWO');
-  await edit('[data-field=evidence]','QA-ONE\nQA-THREE');
+  await edit('[data-field=evidence]','\nQA-ONE\nQA-THREE\n');
   for(const format of ['md','html']){
     rmSync(join(scratch,'release-summary.'+format));
     await touch('#export-'+format);
     const output=await until(()=>readFileSync(join(scratch,'release-summary.'+format),'utf8'),'updated multiline download '+format);
-    assert(output.includes(format==='md'?'QA-ONE<br>QA-THREE':'QA-ONE\nQA-THREE'),'multiline evidence lost in '+format);
+    assert(output.includes(format==='md'?'證據：<br>QA-ONE<br>QA-THREE<br>':'證據：\nQA-ONE\nQA-THREE\n'),'multiline evidence lost in '+format);
     assert(!output.includes('QA-TWO'),'previous evidence leaked in '+format);
   }
   for(const width of [320,390,430,1365]){
