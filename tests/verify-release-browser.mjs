@@ -13,7 +13,9 @@ const chrome = [process.env.CHROME_BIN, '/Applications/Google Chrome.app/Content
   '/usr/bin/google-chrome', '/usr/bin/chromium'].filter(Boolean).find(p => { try { accessSync(p); return true; } catch { return false; } });
 assert(chrome && typeof WebSocket === 'function', 'Real Chrome and Node 22+ are required for mobile regression');
 const scratch = mkdtempSync(join(tmpdir(),'release-browser-'));
-let browser, socket;
+let browser, socket, browserError;
+let chromeStderr='';
+const chromeDiagnostic=()=>chromeStderr.trim().split('\n').slice(-6).join('\n');
 const draw = (input, out) => {
   const run=spawnSync('python3',[join(app,'release_summary.py'),input,'--out-dir',out],
     {encoding:'utf8',timeout:15000});
@@ -21,13 +23,17 @@ const draw = (input, out) => {
   assert.equal(run.status,0,run.stderr);
   return pathToFileURL(join(out,'release-summary.html')).href;
 };
-async function until(check, label) {
-  for (let i=0;i<100;i++) {
-    if (browser && (browser.exitCode!==null || browser.signalCode!==null)) throw new Error('Chrome exited during '+label);
-    try {const result=await check(); if(result)return result;} catch {}
+async function until(check, label, timeoutMs=10000) {
+  const deadline=performance.now()+timeoutMs;
+  let last;
+  while (performance.now()<deadline) {
+    if (browserError) throw new Error(`Chrome launch failed: ${browserError.message}`);
+    if (browser && (browser.exitCode!==null || browser.signalCode!==null))
+      throw new Error(`Chrome exited during ${label} (exit=${browser.exitCode}, signal=${browser.signalCode})\n${chromeDiagnostic()}`);
+    try {const result=await check(); if(result)return result;} catch (e) {last=e;}
     await sleep(100);
   }
-  throw new Error('Timed out: '+label);
+  throw new Error(`Timed out: ${label} after ${timeoutMs} ms; last observed: ${last?.code || last?.name || 'no result'}\n${chromeDiagnostic()}`);
 }
 try {
   const src = join(app, 'examples','release-demo.json');
@@ -41,11 +47,16 @@ try {
   writeFileSync(longInput,JSON.stringify(long));
   const stress=draw(longInput,join(scratch,'stress'));
   browser=spawn(chrome,['--headless','--disable-background-networking','--no-first-run',
-    '--no-default-browser-check','--disable-extensions','--no-proxy-server',
+    '--no-default-browser-check','--disable-extensions','--no-proxy-server','--disable-dev-shm-usage',
     '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost',
     '--remote-debugging-port=0','--remote-debugging-address=127.0.0.1',
-    '--user-data-dir='+join(scratch,'profile'),'about:blank'],{stdio:'ignore'});
-  const port=await until(()=>readFileSync(join(scratch,'profile','DevToolsActivePort'),'utf8').split('\n')[0],'Chrome listener');
+    '--user-data-dir='+join(scratch,'profile'),'about:blank'],{stdio:['ignore','ignore','pipe']});
+  browser.once('error', error=>{browserError=error;});
+  browser.stderr.setEncoding('utf8').on('data', chunk=>{chromeStderr=(chromeStderr+chunk).slice(-8192);});
+  const port=await until(()=>{
+    const fromStderr=/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\//.exec(chromeStderr)?.[1];
+    return fromStderr || readFileSync(join(scratch,'profile','DevToolsActivePort'),'utf8').split('\n')[0];
+  },'Chrome listener',30000);
   const target=await until(async ()=>(await (await fetch('http://127.0.0.1:'+port+'/json/list')).json())
     .find(x=>x.type==='page'),'Chrome page');
   socket=new WebSocket(target.webSocketDebuggerUrl);
