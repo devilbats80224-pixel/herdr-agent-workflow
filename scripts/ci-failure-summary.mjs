@@ -12,6 +12,7 @@ const entries = {
     ["browser_syntax", "瀏覽器腳本", "語法正確"],
     ["deploy_syntax", "Docker 部署腳本", "Shell 語法正確"],
     ["unit", "應用回歸", "全部通過，含換檔後舊確認失效及三種排除理由一致"],
+    ["fonts", "繁體中文字型", "安裝測試所需的 Noto CJK"],
     ["local_web", "本機 Chromium", "上傳、引用、計算、匯出和手機操作通過"],
     ["cloud_web", "雲端入口模擬 Chromium", "走雲端入口時仍可完成同樣流程"],
     ["artifact", "留存驗收證據", "產物可上傳"],

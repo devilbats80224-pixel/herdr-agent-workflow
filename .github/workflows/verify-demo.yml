@@ -44,6 +44,9 @@ jobs:
       - id: unit
         name: Verify application and regression tests
         run: python -B -m unittest discover -s tests -v
+      - id: fonts
+        name: Install Traditional Chinese browser fonts
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends fonts-noto-cjk
       - id: local_web
         name: Verify local document workbench in Chromium
         run: node scripts/verify-browser.mjs

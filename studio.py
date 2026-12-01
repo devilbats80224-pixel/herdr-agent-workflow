@@ -59,7 +59,7 @@ def process_flow(path):
 
 CSS="""
 :root{color-scheme:light;--ink:#172843;--muted:#536480;--line:#dde6f0;--blue:#176b5a;--panel:#fff}
-*{box-sizing:border-box}body{margin:0;background:#f4f7fc;color:var(--ink);font:16px/1.6 system-ui,sans-serif}
+*{box-sizing:border-box}body{margin:0;background:#f4f7fc;color:var(--ink);font:16px/1.6 system-ui,"PingFang TC","Noto Sans CJK TC","Microsoft JhengHei",sans-serif}
 a{color:var(--blue)}.shell{display:grid;grid-template-columns:238px minmax(0,1fr);min-height:100vh}
 .side{padding:2rem 1.15rem;background:#102d26;color:white;display:flex;flex-direction:column;gap:.5rem}
 .side strong{font-size:1.25rem}.side p{margin:0 0 1rem;color:#bacbea}.side a{padding:.65rem .85rem;border-radius:10px;color:#dbe6ff;text-decoration:none}
@@ -1126,7 +1126,7 @@ def standalone_report(question,result,source):
     return f"""<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
 <title>查詢結果</title><style>
-body{{margin:0;background:#f3f5f1;color:#18352e;font:16px/1.7 system-ui,sans-serif}}
+body{{margin:0;background:#f3f5f1;color:#18352e;font:16px/1.7 system-ui,"PingFang TC","Noto Sans CJK TC","Microsoft JhengHei",sans-serif}}
 main{{margin:4rem auto;padding:0 1rem;max-width:800px}}section{{background:#fff;border:1px solid #d9e1dc;border-radius:14px;padding:1.2rem;margin:1rem 0;overflow-wrap:anywhere}}h1,h2{{line-height:1.2}}small{{color:#526a61}}
 </style></head><body><main><small>{info} · 靜態結果，不需服務</small><h1>查詢結果</h1>
 <section><h2>查詢</h2><p>{escape(question)}</p><small>{escape(result["tool"])} · {escape(result["status"])}</small></section>
@@ -1269,11 +1269,15 @@ def calculation_page(question,filename,table,aliases,proposal,note,pin,result,pl
             if location:
                 filename=escape(result.get("source") or "表格")
                 evidence+=f'<details class="calculation-source"><summary style="min-height:44px;align-content:center;cursor:pointer">來源位置</summary><p>{filename} · {escape(location)}</p></details>'
-            rows.append("<tr>"+''.join(f'<td>{escape(str(cell))}</td>' for cell in (x["group"],x["unit"] or "—",x["count"],val))+f"<td>{evidence}</td></tr>")
+            cells = zip(("分組", "單位", "有效筆數", "結果"), (x["group"], x["unit"] or "—", x["count"], val), strict=True)
+            rows.append('<tr role="row">'+''.join(
+                f'<td role="cell"><span class="calculation-mobile-label" aria-hidden="true">{label}</span>'
+                f'<span class="calculation-value">{escape(str(value))}</span></td>' for label,value in cells
+            )+f'<td role="cell"><span class="calculation-mobile-label" aria-hidden="true">計算依據</span>{evidence}</td></tr>')
         dl=urlencode({"run":"true","download":"true","q":proposal.get("question",""),"sheet_pin":pin,
                       "formula":result["formula"],"group":result["group"],"unit":result["unit"],"percent":str(result["percent"]).lower()})
         body+=f"""<section class="work-card" style="margin-top:1rem" id="planned-output"><h2>計算結果</h2>
         <p>{escape(calculation_plan.exclusion_summary(result))}</p>
         <a class="work-button" href="/agent/calc?{escape(dl,quote=True)}">下載 JSON</a> <a class="work-button" href="/agent/calc?{escape(dl,quote=True)}&amp;format=html">下載 HTML</a>
-        <div style="overflow:auto"><table><thead><tr><th>分組</th><th>單位</th><th>有效筆數</th><th>結果</th><th>計算依據</th></tr></thead><tbody>{''.join(rows)}</tbody></table></div></section>"""
+        <div class="calculation-table-wrap"><table class="calculation-table" role="table" aria-label="各分組計算結果"><thead role="rowgroup"><tr role="row"><th scope="col">分組</th><th scope="col">單位</th><th scope="col">有效筆數</th><th scope="col">結果</th><th scope="col">計算依據</th></tr></thead><tbody role="rowgroup">{''.join(rows)}</tbody></table></div></section>"""
     return layout("/agent","規劃算式","先核對算式和欄位，再用你上傳的整張表計算。",body)

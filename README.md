@@ -8,7 +8,7 @@ To verify a change, run the unit tests and `node scripts/verify-browser.mjs` wit
 
 ## 面試官三分鐘快速啟動
 
-底稿是原文件 Demo 的本地 FastAPI 工作台（原始提交 [`fa21b614`](https://github.com/devilbats80224-pixel/document-query-demo/commit/fa21b614e3e7a8e27071e3e9883525ff07876ef3)；本分支第一個提交為該樹的原樣匯入）。首次安裝依賴可能需網路；依賴就緒後，以下核心流程在本機執行，不需要金鑰、模型或網路，也不會觸碰原部署。
+底稿是原文件 Demo 的本地 FastAPI 工作台（原始提交 [`fa21b614`](https://github.com/devilbats80224-pixel/document-query-demo/commit/fa21b614e3e7a8e27071e3e9883525ff07876ef3)；本分支第一個提交為該樹的原樣匯入）。首次安裝依賴可能需網路；依賴就緒後，以下核心流程在本機執行，不需要金鑰、模型或網路，也不會觸碰原部署。Linux 若沒有中文字型，請先安裝 Noto CJK（Ubuntu：`sudo apt install fonts-noto-cjk`）。
 
 1. 需要 Python 3.12。先用 `python3.12 -m venv .venv` 建立隔離環境，再執行 `.venv/bin/python -m pip install -r requirements-optional.txt`。
 2. `.venv/bin/python -B -m uvicorn api_fastapi:app --host 127.0.0.1 --port 8775`。
@@ -64,7 +64,7 @@ To verify a change, run the unit tests and `node scripts/verify-browser.mjs` wit
 
 ## 手機驗收
 
-瀏覽器腳本會以行動模擬測 **320／390／430 px** 九個頁面：無橫向溢出、主導覽觸控目標至少 44 px，並在 320 px 完成多檔上傳、單檔移除與確認清空。手動驗收：用開發者工具或實機開 `/knowledge`，點「上傳管理」→ 選多個 `demo/docs/` 檔 → 查 `PDF-200 ALARM-931` 並展開來源；再開 `/agent?source=demo&model=bm25&q=加總 金額`，在 390 px 下答案區要可讀並含 `1550` 與 `TWD`。這是 Chromium 模擬證據，不代表所有手機或 Safari 實機都已測。
+瀏覽器腳本會以行動模擬測 **320／390／430 px** 九個頁面：無橫向溢出、主導覽觸控目標至少 44 px，並在 320 px 完成多檔上傳、單檔移除與確認清空，以及驗證分組計算的幣別、百分比和來源位置能讀清楚。CI 也核對 Chromium 實際用來繪製中文標題的字型。手動驗收：用開發者工具或實機開 `/knowledge`，點「上傳管理」→ 選多個 `demo/docs/` 檔 → 查 `PDF-200 ALARM-931` 並展開來源；再開 `/agent?source=demo&model=bm25&q=加總 金額`，在 390 px 下答案區要可讀並含 `1550` 與 `TWD`。這是 Chromium 模擬證據，不代表所有手機或 Safari 實機都已測。
 
 ## 原始碼與測試來源
 

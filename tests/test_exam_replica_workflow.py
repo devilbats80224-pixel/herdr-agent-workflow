@@ -93,8 +93,8 @@ class ExamReplicaWorkflow(TestCase):
             })
             self.assertEqual(calculated.status_code, 200, calculated.text)
             self.assertIn('id="planned-output"', calculated.text)
-            self.assertIn("<td>40.00%</td>", calculated.text)
-            self.assertIn("<td>70.00%</td>", calculated.text)
+            self.assertIn('class="calculation-value">40.00%</span>', calculated.text)
+            self.assertIn('class="calculation-value">70.00%</span>', calculated.text)
 
             link = re.search(r'<a\b[^>]*href="(/agent/calc\?[^"]+)">下載 JSON</a>', calculated.text)
             self.assertIsNotNone(link, "The calculation did not publish a JSON download link")
