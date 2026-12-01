@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>發布工作台</title>
+<style>
+:root{font-family:system-ui,-apple-system,sans-serif;color:#172c33;background:#eef2ef;--ink:#15333a;--muted:#536963;--line:#cbdbd2;--surface:#fff;--accent:#155f51}
+*{box-sizing:border-box}body{margin:0;line-height:1.55}.top{background:#123a34;color:white;padding:clamp(1.6rem,5vw,4rem) max(1rem,calc((100% - 64rem) / 2));border-bottom:6px solid #aac2a6}.eyebrow{font-size:.8rem;font-weight:750;letter-spacing:.18em;text-transform:uppercase}.top h1{margin:.25rem 0;font-size:clamp(1.9rem,5vw,3.25rem)}.top p{margin:0;max-width:42rem;color:#d7e8de}
+main{width:min(100% - 2rem,64rem);margin:1.2rem auto 3rem}.panel{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:clamp(.85rem,2.6vw,1.6rem);margin:0 0 1rem;box-shadow:0 5px 18px #17382e0b;min-width:0}h2{font-size:1.22rem;margin:.05rem 0 .5rem}p{margin:.4rem 0}label{font-weight:650;color:var(--ink)}small,.hint{color:var(--muted)}.hint{font-size:.89rem}.actions{display:flex;gap:.55rem;flex-wrap:wrap;margin:.65rem 0}.actions>*{max-width:100%}input,select,textarea,button{font:inherit;min-height:44px;max-width:100%;min-width:0;border-radius:9px;padding:.48rem .66rem;border:1px solid #acc0b5;color:var(--ink);background:#fff}fieldset,input,select,textarea{width:100%}textarea{resize:vertical;min-height:5rem}input[type=file]{border-style:dashed;padding:.45rem;cursor:pointer}input::file-selector-button{font:inherit;min-height:44px;padding:.3rem .55rem;margin-right:.4rem;border:0;border-radius:6px;background:#dfece6;color:var(--ink)}button{font-weight:720;cursor:pointer}.primary{background:var(--accent);color:white;border-color:var(--accent)}button:disabled{opacity:.52;cursor:not-allowed}:focus-visible{outline:3px solid #287e6d;outline-offset:2px}
+.metrics{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.6rem}.metric{background:#edf4ef;border-radius:12px;padding:.65rem .7rem;overflow-wrap:anywhere}.metric strong{display:block;font-size:1.55rem;color:#164f40}.metric span{display:block;font-size:.85rem}.data{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.7rem}.data label{display:grid;gap:.3rem}.data label:first-child{grid-column:1/-1}.case{display:grid;grid-template-columns:1.25fr .85fr 1.25fr auto;gap:.52rem;border:1px solid var(--line);margin:.55rem 0;padding:.7rem;min-width:0;border-radius:12px}.case label{display:grid;min-width:0;gap:.3rem}.case legend{padding:0 .4rem;font-weight:720}.badge{align-self:center;white-space:nowrap;font-weight:720}.withdraw{grid-column:1/-1;justify-self:start}.status{min-height:1.5rem;overflow-wrap:anywhere}.bad{color:#9a2420}.outcome{font-weight:700;color:#3a5750}.footer{color:var(--muted);font-size:.86rem}code{overflow-wrap:anywhere}
+@media(max-width:720px){.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.data{grid-template-columns:minmax(0,1fr)}.case{grid-template-columns:repeat(2,minmax(0,1fr))}.case label:first-of-type{grid-column:1/-1}.case label:nth-of-type(3){grid-column:1/-1}}
+</style></head>
+<body><header class="top"><span class="eyebrow">RELEASE WORKBENCH · LOCAL</span><h1>發布工作台</h1><p>載入自己的測試資料、核對證據、修正有問題的項目，再匯出可追溯的結論。檔案只在這個分頁處理。</p></header>
+<main>
+<section class="panel" aria-labelledby="data-heading"><h2 id="data-heading">1. 載入或開始</h2>
+<label for="source">上傳 JSON／CSV</label><input id="source" type="file" accept=".json,.csv,application/json,text/csv">
+<p class="hint">CSV 欄位：<code>name,status,evidence</code>（可加 <code>version</code>）。<code>status</code> 使用 pass 或 fail。</p>
+<div class="actions"><button type="button" id="sample">載入虛構範例</button><button type="button" id="clear">開始空白稿</button></div><p class="status" id="notice" role="status"></p></section>
+<section class="panel"><h2>2. 編輯資料</h2><div class="data">
+<label>版本<input id="version" maxlength="200" autocomplete="off" placeholder="例如 2.4.0"></label>
+<label>變更，每行一項<textarea id="changes"></textarea></label>
+<label>風險，每行一項<textarea id="risks"></textarea></label>
+<label>下一步，每行一項<textarea id="next_steps"></textarea></label>
+</div><div id="rows"></div><button class="primary" type="button" id="add">＋ 新增測項</button></section>
+<section class="panel" aria-labelledby="results-heading"><h2 id="results-heading">3. 計算與匯出</h2><div id="metrics" class="metrics" aria-live="polite"></div>
+<p id="outcome" class="outcome"></p><p class="hint">通過率＝通過 ÷（通過＋失敗）。待釐清和未驗證另列，不灌進分母。</p>
+<div class="actions"><button type="button" class="primary" id="export-md">下載 Markdown</button><button type="button" id="export-html">下載 HTML</button></div></section>
+<p class="footer">離線工具。重新整理不會保留草稿，請先下載。缺少證據不等於通過。</p>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const fields=['changes','risks','next_steps'];
+const labels={pass:'通過',fail:'失敗',unverified:'未驗證',clarify:'待釐清'};
+const rowNodes=new Map();
+let data={version:'',changes:[],risks:[],next_steps:[],tests:[]}, ids=0, revision=0;
+const baseRow=()=>({name:'',status:'',evidence:''});
+const makeRow=(r)=>({id:++ids,name:r.name,status:r.status,evidence:r.evidence});
+function text(v){return typeof v==='string'?v.replace(/\r\n?/g,'\n').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g,''):'';}
+function unicodeValid(v){return typeof v==='string' && (!String.prototype.isWellFormed || v.isWellFormed());}
+function normalized(v){return unicodeValid(v)?text(v).trim():'';}
+function count(rows){
+  const lookup=new Map(), stats={pass:0,fail:0,unverified:0,clarify:0};
+  const decisions=rows.map((r,i)=>{
+    const state=normalized(r.name)&&normalized(r.evidence)&&(r.status==='pass'||r.status==='fail')?r.status:'unverified';
+    if(state!=='unverified'){
+      if(!lookup.has(r.name))lookup.set(r.name,new Set());
+      lookup.get(r.name).add(state);
+    }
+    return {i:i+1,name:normalized(r.name),evidence:normalized(r.evidence)?text(r.evidence):'',status:state,original:state,key:r.name};
+  });
+  for(const r of decisions){
+    if(r.status!=='unverified'&&lookup.get(r.key).size===2)r.status='clarify';
+    stats[r.status]++;
+  }
+  const known=stats.pass+stats.fail;
+  return {decisions,stats,rate:known?(100*stats.pass/known).toFixed(1)+'%':'—'};
+}
+function signal(msg,error=false){$('notice').textContent=msg;$('notice').classList.toggle('bad',error);}
+function reportNow(){
+  const res=count(data.tests);
+  for(let i=0;i<data.tests.length;i++)rowNodes.get(data.tests[i].id).badge.textContent=labels[res.decisions[i].status];
+  const values=[...Object.entries(res.stats).map(([k,v])=>[labels[k],v]),['通過率',res.rate]];
+  $('metrics').replaceChildren(...values.map(([label,val])=>{
+    const card=document.createElement('div'), number=document.createElement('strong'), name=document.createElement('span');
+    card.className='metric';card.dataset.metric=label;number.textContent=val;name.textContent=label;
+    card.append(number,name);return card;
+  }));
+  $('outcome').textContent=res.stats.fail?'有失敗，不能視為全數通過。':res.stats.clarify?'有有效結果互相矛盾，需先釐清。':res.stats.unverified?'仍有未驗證的測項。':res.stats.pass?'目前所有測項均有證據且通過。':'還沒有測項。';
+  $('export-md').disabled=$('export-html').disabled=!normalized(data.version);
+  return res;
+}
+function create(tag,cls='',txt=''){const e=document.createElement(tag);if(cls)e.className=cls;if(txt)e.textContent=txt;return e;}
+function drawRows(focusId){
+  rowNodes.clear();
+  $('rows').replaceChildren(...data.tests.map((r,i)=>{
+    const box=create('fieldset','case'), legend=create('legend','','測項 '+(i+1)), badge=create('span','badge');
+    box.dataset.row=String(r.id);box.append(legend);
+    let first;
+    for(const [key,label] of [['name','測試名稱'],['status','判定'],['evidence','證據']]){
+      const holder=create('label','',label), input=create(key==='status'?'select':key==='evidence'?'textarea':'input');
+      input.dataset.field=key;
+      if(key==='evidence')input.rows=2;
+      if(key==='status'){
+        const options=[['','請選擇'],['pass','通過'],['fail','失敗']];
+        if(r.status&&!options.some(v=>v[0]===r.status))options.push([r.status,'未辨識的值']);
+        for(const [value,display] of options){const o=create('option','',display);o.value=value;input.append(o);}
+      }
+      input.value=r[key];input.addEventListener(key==='status'?'change':'input',()=>{r[key]=input.value;revision++;reportNow();});
+      holder.append(input);box.append(holder);if(key==='name')first=input;
+    }
+    box.append(badge);
+    const remove=create('button','withdraw','移除本項');remove.type='button';
+    remove.addEventListener('click',()=>{revision++;data.tests=data.tests.filter(x=>x.id!==r.id);drawRows(data.tests[Math.min(i,data.tests.length-1)]?.id);if(!data.tests.length)$('add').focus();});
+    box.append(remove);rowNodes.set(r.id,{badge,first});return box;
+  }));
+  reportNow();
+  if(focusId)rowNodes.get(focusId)?.first.focus();
+}
+function loadDraft(d,msg){
+  revision++;data={...d,tests:d.tests.map(makeRow)};
+  $('version').value=d.version;
+  for(const k of fields)$(k).value=d[k].join('\n');
+  drawRows();signal(msg);
+}
+function fromJson(raw){
+  const obj=JSON.parse(raw);
+  if(!obj||Array.isArray(obj)||typeof obj!=='object'||!normalized(obj.version))throw Error('JSON 必須含非空白版本 version。');
+  const out={version:text(obj.version)};
+  for(const k of fields){
+    const a=Object.hasOwn(obj,k)?obj[k]:[];
+    if(!Array.isArray(a)||a.some(x=>!unicodeValid(x)))throw Error(k+' 必須是文字陣列。');
+    out[k]=a.map(normalized).filter(Boolean);
+  }
+  const rows=Object.hasOwn(obj,'tests')?obj.tests:[];
+  if(!Array.isArray(rows)||rows.length>500||rows.some(x=>!x||Array.isArray(x)||typeof x!=='object'))throw Error('tests 必須是物件陣列，最多 500 筆。');
+  out.tests=rows.map(r=>({name:unicodeValid(r.name)?text(r.name):'',status:unicodeValid(r.status)?text(r.status):'',evidence:unicodeValid(r.evidence)?text(r.evidence):''}));
+  return out;
+}
+function csvRows(raw){
+  const rows=[];let row=[],v='',mode=0;
+  // modes: 0 start, 1 plain, 2 in quoted field, 3 closed quotation.
+  function push(){row.push(v);v='';mode=0;}
+  function end(){const hasRecord=row.length>0||mode!==0||v!=='';push();if(hasRecord)rows.push(row);row=[];if(rows.length>501)throw Error('CSV 最多 500 筆測項。');}
+  for(let i=0;i<raw.length;i++){
+    const c=raw[i];
+    if(mode===2){
+      if(c==='"'){if(raw[i+1]==='"'){v+='"';i++;}else mode=3;}else v+=c;
+      continue;
+    }
+    if(c===','){push();continue;}
+    if(c==='\r'||c==='\n'){if(c==='\r'&&raw[i+1]==='\n')i++;end();continue;}
+    if(c==='"'&&mode===0){mode=2;continue;}
+    if(c==='"'||mode===3)throw Error('CSV 引號格式錯誤。');
+    v+=c;mode=1;
+  }
+  if(mode===2)throw Error('CSV 引號未關閉。');
+  end();return rows;
+}
+function fromCsv(raw){
+  const rows=csvRows(raw), headers=(rows.shift()||[]).map(s=>s.trim().toLowerCase());
+  if(!['name','status','evidence'].every(k=>headers.includes(k))||new Set(headers).size!==headers.length)throw Error('CSV 欄名須含 name、status、evidence，且不能重複。');
+  if(rows.some(r=>r.length!==headers.length))throw Error('CSV 有資料列與欄位數不符。');
+  const get=(r,k)=>headers.includes(k)?r[headers.indexOf(k)]:'';
+  const versions=new Set(rows.map(r=>normalized(get(r,'version'))).filter(Boolean));
+  if(versions.size>1)throw Error('同一個工作稿不能混用不同版本。');
+  return {version:[...versions][0]||data.version,changes:[],risks:[],next_steps:[],tests:rows.map(r=>({name:text(get(r,'name')),status:text(get(r,'status')),evidence:text(get(r,'evidence'))}))};
+}
+$('source').addEventListener('change',async e=>{
+  const file=e.target.files[0];if(!file)return;
+  const started=++revision;
+  try {
+    if(file.size>2*1024*1024)throw Error('檔案超過 2 MB。');
+    const raw=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer()).replace(/^\uFEFF/,'');
+    if(started!==revision)return;
+    const d=/\.csv$/i.test(file.name)?fromCsv(raw):fromJson(raw);
+    loadDraft(d,'已載入 '+d.tests.length+' 筆，可立即編輯。');
+  } catch(error) {
+    if(started===revision)signal('未載入：'+error.message+' 原本草稿保留。',true);
+  } finally {e.target.value='';}
+});
+$('version').addEventListener('input',e=>{revision++;data.version=e.target.value;reportNow();});
+for(const k of fields)$(k).addEventListener('input',e=>{revision++;data[k]=e.target.value.split('\n').map(normalized).filter(Boolean);});
+$('sample').addEventListener('click',()=>loadDraft({version:'DEMO-2.0',changes:['加入離線自助工作台'],risks:['未驗證的驗收項目需補證據'],next_steps:['補上最後一筆證據'],tests:[
+  {name:'檔案載入',status:'pass',evidence:'DEMO-001'},{name:'行動版預覽',status:'pass',evidence:'DEMO-002'},
+  {name:'資料去重',status:'fail',evidence:'DEMO-003'},{name:'整批上傳',status:'pass',evidence:''},
+  {name:'書籤保留',status:'pass',evidence:'DEMO-004'},{name:'書籤保留',status:'fail',evidence:'DEMO-005'}
+]},'已載入虛構資料，沒有覆蓋原始檔案。'));
+$('clear').addEventListener('click',()=>loadDraft({version:'',changes:[],risks:[],next_steps:[],tests:[]},'已開始空白稿。'));
+$('add').addEventListener('click',()=>{if(data.tests.length>=500){signal('每份工作稿最多 500 筆測項。',true);return;}revision++;const r=makeRow(baseRow());data.tests.push(r);drawRows(r.id);});
+const esc=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const md=s=>esc(s.replace(/\s*\n\s*/g,' ')).replace(/[\\\x60*_{}\[\]()#+!|~>:$]/g,'\\$&').replace(/^(-+|=+)(?=\s|$)/,'\\$1').replace(/^(\d+)(\.)(?=\s|$)/,'$1\\$2');
+const reportFields=[['changes','變更'],['risks','風險'],['next_steps','下一步']];
+function exportReport(format){
+  const version=normalized(data.version);if(!version)return;
+  const r=count(data.tests), summaries=Object.entries(r.stats).map(([k,v])=>labels[k]+'：'+v).concat('通過率：'+r.rate);
+  const message=$('outcome').textContent;
+  const rowBody=(d,f,e=f)=>f(d.name||'（未命名）')+'｜'+labels[d.status]+(d.status==='clarify'?'（原結果：'+labels[d.original]+'）':'')+'｜證據：'+e(d.evidence||'（無）');
+  let out;
+  if(format==='md'){
+    out='# 發布交接摘要：'+md(version)+'\n\n'+message+'\n\n## 即時計算\n'+summaries.map(s=>'- '+s).join('\n')+'\n\n## 測項與證據\n'+r.decisions.map(d=>'- '+rowBody(d,md,s=>s.split('\n').map(md).join('<br>'))).join('\n')+'\n\n'+reportFields.map(([k,label])=>'## '+label+'\n'+data[k].map(x=>'- '+md(x)).join('\n')).join('\n\n')+'\n';
+  }else{
+    out='<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src &apos;none&apos;; style-src &apos;unsafe-inline&apos;"><title>發布交接摘要</title><style>body{font:16px/1.6 system-ui,sans-serif;margin:2rem auto;max-width:55rem;padding:0 1rem;color:#17362e;background:#f0f5f1;overflow-wrap:anywhere}section{background:white;border:1px solid #d1ded6;border-radius:12px;margin:1rem 0;padding:1rem}h2{margin:0}li{white-space:pre-wrap}</style></head><body><h1>發布交接摘要：'+esc(version)+'</h1><p>'+message+'</p><section><h2>即時計算</h2><ul>'+summaries.map(x=>'<li>'+x+'</li>').join('')+'</ul></section><section><h2>測項與證據</h2><ul>'+r.decisions.map(d=>'<li>'+rowBody(d,esc)+'</li>').join('')+'</ul></section>'+reportFields.map(([k,label])=>'<section><h2>'+label+'</h2><ul>'+data[k].map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul></section>').join('')+'</body></html>';
+  }
+  const url=URL.createObjectURL(new Blob([out],{type:format==='md'?'text/markdown;charset=utf-8':'text/html;charset=utf-8'}));
+  const a=create('a');a.href=url;a.download='release-summary.'+format;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
+  signal('已下載目前工作稿的 '+(format==='md'?'Markdown':'HTML')+'。');
+}
+$('export-md').addEventListener('click',()=>exportReport('md'));
+$('export-html').addEventListener('click',()=>exportReport('html'));
+drawRows();
+</script></body></html>
