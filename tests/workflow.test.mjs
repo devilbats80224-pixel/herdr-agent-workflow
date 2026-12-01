@@ -1,3 +1,5 @@
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { phases, selectPhase } from "../herdr-mod/workflow.mjs";
@@ -46,4 +48,25 @@ test("grill-me batches independent questions without guessing dependencies",()=>
   assert.match(brief.task,/編號.*建議答案/);
   assert.match(brief.task,/等待使用者回覆/);
   assert.doesNotMatch(brief.task,/一次問使用者一題/);
+});
+
+
+test("the release-summary CLI emits both formats and enforces each evidence case",()=>{
+  const root=fileURLToPath(new URL("..",import.meta.url));
+  const result=spawnSync("python3",["-B","-m","unittest","discover","-s","tests","-p","test_release_summary.py","-v"],{
+    cwd:root,encoding:"utf8",timeout:30000
+  });
+  assert.ifError(result.error);
+  assert.equal(result.status,0,result.stderr || result.stdout);
+  assert.match(result.stderr,/Ran (?:[4-9]|[1-9][0-9]+) tests/, "Python CLI/evidence cases did not actually run");
+});
+
+test("offline release HTML renders without overflow in real Chrome on mobile and desktop", () => {
+  const result=spawnSync(process.execPath, [fileURLToPath(new URL("verify-release-browser.mjs",import.meta.url))],
+    {encoding:"utf8",timeout:90000});
+  assert.ifError(result.error);
+  assert.equal(result.status,0,result.stderr || result.stdout);
+  const report=JSON.parse(result.stdout);
+  assert.equal(report.receipt.length,8);
+  assert.equal(report.external_requests,0);
 });
