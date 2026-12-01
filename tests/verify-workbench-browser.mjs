@@ -34,6 +34,9 @@ try {
   writeFileSync(input,JSON.stringify({version:'9.7.4-UNSEEN',tests:[{name:'alpha',status:'pass',evidence:'QA-77'},{name:'beta',status:'fail',evidence:'QA-88'},{name:'gamma',status:'pass',evidence:''}]}));
   writeFileSync(second,'version,name,status,evidence\n2.11,"mobile, tap",pass,"X,27"\n2.11,desktop,fail,F28\n');
   writeFileSync(broken,'not-json');
+  const badCsv=join(scratch,'bad-width.csv'), multi=join(scratch,'multiline.csv');
+  writeFileSync(badCsv,'version,name,status,evidence\n,\n');
+  writeFileSync(multi,'version,name,status,evidence\n2.12,Multiline,pass,"QA-ONE\nQA-TWO"\n');
   browser=spawn(chrome,['--headless','--disable-background-networking','--no-first-run',
     '--no-default-browser-check','--disable-extensions','--no-proxy-server','--disable-dev-shm-usage',
     '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost',
@@ -106,8 +109,13 @@ try {
   await upload(broken);
   await until(()=>js(jsel('#notice')+'.textContent.includes("原本草稿保留")'),'invalid import');
   await check([1,0,0,2,'100.0%'],'bad import preserves draft');
+  await upload(badCsv);
+  assert((await js(jsel('#notice')+'.textContent')).includes('原本草稿保留'),'CSV wrong-width empty row cleared the draft');
+  assert.equal(await js(jsel('#version')+'.value'),'9.7.4-UNSEEN');
+  assert.equal(await js(jsel('.case:nth-child(3) [data-field=evidence]')+'.value'),'CASE-NEW');
   await touch('#add');await until(()=>js('document.querySelectorAll(".case").length===4'),'mobile add');
   await check([1,0,1,2,'100.0%'],'blank row is unverified');
+  await edit('.case:nth-child(4) [data-field=name]','ERASED-ONLY');
   await touch('.case:nth-child(4) .withdraw');await until(()=>js('document.querySelectorAll(".case").length===3'),'mobile delete');
   await check([1,0,0,2,'100.0%'],'mobile deletion recalculates');
   for(const format of ['md','html']){
@@ -115,12 +123,23 @@ try {
     const result=await until(()=>readFileSync(join(scratch,'release-summary.'+format),'utf8'),'real download '+format);
     for(const t of ['9.7.4-UNSEEN','CASE-NEW','QA-77','QA-88','待釐清','100.0%'])assert(result.includes(t),'export missing '+t);
     assert(!result.includes('DEMO-2.0'),'fixed sample leaked to live export');
+    assert(!result.includes('ERASED-ONLY'),'deleted row leaked to live export');
   }
   await upload(second);
   await until(()=>js(jsel('#version')+'.value==="2.11"'),'different CSV loaded');
   await check([1,1,0,0,'50.0%'],'new quoted CSV uses its own data');
   assert.equal(await js(jsel('[data-field=name]')+'.value'),'mobile, tap');
   assert.equal(await js(jsel('[data-field=evidence]')+'.value'),'X,27');
+  await upload(multi);
+  assert.equal(await js(jsel('[data-field=evidence]')+'.value'),'QA-ONE\nQA-TWO');
+  await edit('[data-field=evidence]','QA-ONE\nQA-THREE');
+  for(const format of ['md','html']){
+    rmSync(join(scratch,'release-summary.'+format));
+    await touch('#export-'+format);
+    const output=await until(()=>readFileSync(join(scratch,'release-summary.'+format),'utf8'),'updated multiline download '+format);
+    assert(output.includes(format==='md'?'QA-ONE<br>QA-THREE':'QA-ONE\nQA-THREE'),'multiline evidence lost in '+format);
+    assert(!output.includes('QA-TWO'),'previous evidence leaked in '+format);
+  }
   for(const width of [320,390,430,1365]){
     await cdp('Emulation.setDeviceMetricsOverride',{width,height:850,deviceScaleFactor:1,mobile:width<600});
     const dims=await js('({w:innerWidth,c:document.documentElement.clientWidth,s:document.documentElement.scrollWidth})');
@@ -132,7 +151,7 @@ try {
     }
   }
   assert.deepEqual(remote,[],'workbench must not use external services');
-  console.log(JSON.stringify({states:records,exports:2,widths:[320,390,430,1365],external_requests:remote.length}));
+  console.log(JSON.stringify({states:records,exports:4,widths:[320,390,430,1365],external_requests:remote.length}));
 } finally {
   if(socket)socket.close();
   if(browser && browser.exitCode===null && browser.signalCode===null) {

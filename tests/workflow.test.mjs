@@ -80,6 +80,6 @@ test("interactive workbench imports unseen files, recalculates, preserves drafts
   const report=JSON.parse(result.stdout);
   assert.equal(report.states.length,8);
   assert.deepEqual(report.widths,[320,390,430,1365]);
-  assert.equal(report.exports,2);
+  assert.equal(report.exports,4);
   assert.equal(report.external_requests,0);
 });
