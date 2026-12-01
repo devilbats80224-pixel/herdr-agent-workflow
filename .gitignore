@@ -21,3 +21,8 @@ verification-evidence/
 # Local Herdr project registration / private runtime
 .git-storage-preflight-local.json
 .runtime/
+
+# TypeScript experiment generated files
+typed-workbench/node_modules/
+typed-workbench/dist/
+typed-workbench/test-results/

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>文件查詢｜TypeScript 實驗</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6fa;color:#172131;font:1rem/1.65 system-ui,"PingFang TC","Noto Sans CJK TC",sans-serif}
+main{max-width:50rem;margin:auto;padding:clamp(1rem,4vw,3rem)}h1{font-size:clamp(1.7rem,5vw,2.6rem);line-height:1.2;margin:.5rem 0}
+small{color:#42506a}a{color:#1a4787}section{background:white;border:1px solid #dfe5ee;border-radius:1rem;padding:clamp(1rem,4vw,1.6rem);margin-block:1rem}
+h2{margin:0 0 .65rem;font-size:1.2rem}label,input,button{display:block}input,button{font:inherit;min-height:44px;max-width:100%}input{width:100%;padding:.55rem;border:1px solid #8898ad;border-radius:.45rem;margin:.25rem 0 .75rem}button{border:0;border-radius:.5rem;padding:.5rem .9rem;background:#253f75;color:white;cursor:pointer}button:disabled{opacity:.65;cursor:not-allowed}a:focus-visible,input:focus-visible,button:focus-visible{outline:3px solid #735e00;outline-offset:3px}
+p{margin:.5rem 0;overflow-wrap:anywhere}.citation{overflow-wrap:anywhere;background:#eef3fc;padding:1rem;border-radius:.55rem;margin:.75rem 0}.citation p{white-space:pre-wrap}ol{padding-left:1.25rem}
+</style>
+<main>
+<small>文件工作台 · 隔離實驗</small>
+<h1>上傳文件，查到原文</h1>
+<p>使用既有的本機文件索引，只顯示有來源的原文摘錄。<a href="/knowledge?source=local&amp;mode=bm25">返回原版文件查詢</a></p>
+<section aria-labelledby="upload-title"><h2 id="upload-title">1. 上傳文件</h2>
+<form id="upload"><label for="file">選擇文件</label><input type="file" id="file" accept=".pdf,.docx,.txt,.md,.html"><small>使用有文字層的 PDF 或既有支援格式；無需外部模型。</small><button id="upload-submit">上傳與建立索引</button></form>
+<p id="upload-status" role="status"></p></section>
+<section aria-labelledby="search-title"><h2 id="search-title">2. 查詢文件</h2>
+<form id="search"><label for="query">查詢關鍵字</label><input id="query" maxlength="250" placeholder="例如 PDF-200 ALARM-931"><button id="search-submit">查詢</button></form>
+<p id="search-status" role="status"></p><ol id="citations" aria-label="引用來源"></ol></section>
+<noscript>這個實驗需要 JavaScript；可使用上方原版頁面。</noscript>
+</main>
+<script type="module" src="/typed-workbench/app.js"></script>
+</html>
