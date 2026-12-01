@@ -17,3 +17,7 @@ wheelhouse/
 # Isolated verification output
 verification-evidence/
 .vercel/
+
+# Local Herdr project registration / private runtime
+.git-storage-preflight-local.json
+.runtime/

@@ -1,0 +1,7 @@
+# Document Demo exam rehearsal
+
+- Black-box parity is the baseline: start at the pinned original commit <https://github.com/devilbats80224-pixel/document-query-demo/commit/fa21b614e3e7a8e27071e3e9883525ff07876ef3>. The exact imported tree is the first commit on this exercise branch.
+- Reuse original document processing, verified sources, layout and browser workflow; see [.agents/skills/verify-document-workbench/SKILL.md](.agents/skills/verify-document-workbench/SKILL.md). Use unfamiliar synthetic fixtures to verify multi-file upload, page or excerpt-backed retrieval, table calculations and mobile interactions. No raw private documents in Git, CI or public demos.
+- Use the owner-approved curated Obsidian, RAGFlow and OpenWiki MCP connections if available. Actual code and recorded CI are primary: open the cited PR/commit first (`gh pr view`, `gh pr diff`) before reusing anything. Do not assume a prior successful test still applies to a new commit.
+- One CLI owns the implementation, the other independently prepares and checks meaningful acceptance cases in parallel. Prioritize the first usable end-to-end flow. Fix demonstrated regressions and meaningful blockers, not cosmetic changes for their own sake. Report findings and evidence in plain language.
+- Work on the rehearsal branch only. Use exact-head GitHub Actions before merge, preserve original tests, do not deploy this rehearsal or touch the source project/site. Docker/Vercel files in this repo are for local or CI verification unless separately authorized.
